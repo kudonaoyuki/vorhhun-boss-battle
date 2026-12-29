@@ -71,6 +71,8 @@
       width: 100%;
       height: 100%;
       cursor: crosshair;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
 
     /* Ornate stone & gold panel base */
@@ -1600,102 +1602,14 @@
       });
     }
 
-    // Smooth vertex normals so hard-edged low-poly outlines extrude seamlessly without gaps
-    function createSmoothNormalGeometry(geometry) {
-      const geo = geometry.clone();
-      geo.deleteAttribute('uv');
-      const posAttr = geo.attributes.position;
-      const index = geo.index;
-      const vertexCount = posAttr.count;
-      const sums = new Map();
-      const vA = new THREE.Vector3();
-      const vB = new THREE.Vector3();
-      const vC = new THREE.Vector3();
-      const cb = new THREE.Vector3();
-      const ab = new THREE.Vector3();
+    // Layer 1 marks solid foreground/landmark meshes for crisp 1-virtual-pixel screen-space outlines
+    const OUTLINE_LAYER = 1;
 
-      const keyOf = (idx) => {
-        const x = Math.round(posAttr.getX(idx) * 1000);
-        const y = Math.round(posAttr.getY(idx) * 1000);
-        const z = Math.round(posAttr.getZ(idx) * 1000);
-        return `${x},${y},${z}`;
-      };
-
-      const triCount = index ? index.count / 3 : vertexCount / 3;
-      for (let t = 0; t < triCount; t++) {
-        const a = index ? index.getX(t * 3) : t * 3;
-        const b = index ? index.getX(t * 3 + 1) : t * 3 + 1;
-        const c = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-        vA.fromBufferAttribute(posAttr, a);
-        vB.fromBufferAttribute(posAttr, b);
-        vC.fromBufferAttribute(posAttr, c);
-        cb.subVectors(vC, vB);
-        ab.subVectors(vA, vB);
-        cb.cross(ab);
-        for (const vi of [a, b, c]) {
-          const k = keyOf(vi);
-          let acc = sums.get(k);
-          if (!acc) {
-            acc = new THREE.Vector3();
-            sums.set(k, acc);
-          }
-          acc.add(cb);
-        }
+    function addOutline(mesh, _width = 0.06, _colorHex = 0x241812) {
+      if (mesh && mesh.layers) {
+        mesh.layers.enable(OUTLINE_LAYER);
       }
-
-      const normals = new Float32Array(vertexCount * 3);
-      for (let i = 0; i < vertexCount; i++) {
-        const n = sums.get(keyOf(i));
-        if (n && n.lengthSq() > 0) n.normalize();
-        const nx = n ? n.x : 0;
-        const ny = n ? n.y : 1;
-        const nz = n ? n.z : 0;
-        normals[i * 3] = nx;
-        normals[i * 3 + 1] = ny;
-        normals[i * 3 + 2] = nz;
-      }
-      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      return geo;
-    }
-
-    const outlineMatCache = new Map();
-    function getOutlineMaterial(width, colorHex) {
-      const key = `${width.toFixed(4)}_${colorHex}`;
-      let mat = outlineMatCache.get(key);
-      if (!mat) {
-        mat = new THREE.ShaderMaterial({
-          uniforms: {
-            uWidth: { value: width },
-            uColor: { value: new THREE.Color(colorHex) },
-          },
-          vertexShader: `
-            uniform float uWidth;
-            void main() {
-              vec3 extruded = position + normalize(normal) * uWidth;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(extruded, 1.0);
-            }
-          `,
-          fragmentShader: `
-            uniform vec3 uColor;
-            void main() {
-              gl_FragColor = vec4(uColor, 1.0);
-            }
-          `,
-          side: THREE.BackSide,
-        });
-        outlineMatCache.set(key, mat);
-      }
-      return mat;
-    }
-
-    function addOutline(mesh, width = 0.06, colorHex = 0x241812) {
-      const smoothGeo = createSmoothNormalGeometry(mesh.geometry);
-      const outline = new THREE.Mesh(smoothGeo, getOutlineMaterial(width, colorHex));
-      outline.castShadow = false;
-      outline.receiveShadow = false;
-      outline.renderOrder = -1;
-      mesh.add(outline);
-      return outline;
+      return null;
     }
 
     function makeSeededRand(seed) {
@@ -1995,7 +1909,7 @@
     // SCENE, RENDERER, CAMERA & LIGHTING
     // =========================================================================
     const container = document.getElementById('game-container');
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2010,6 +1924,212 @@
     const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 320);
     camera.position.set(0, 17.5, 22.8);
     camera.lookAt(0, 1.8, -4.0);
+
+    // =========================================================================
+    // PIXEL 3D PIPELINE (360p NearestFilter + 1-virtual-pixel outlines)
+    // =========================================================================
+    const VIRTUAL_HEIGHT = 360;
+    function computeVirtualSize(cssW, cssH) {
+      const h = Math.max(180, Math.min(VIRTUAL_HEIGHT, Math.round(cssH)));
+      const w = Math.max(160, Math.round(h * (cssW / Math.max(1, cssH))));
+      return { w, h };
+    }
+
+    const supportsHalfFloatRT =
+      renderer.capabilities.isWebGL2 &&
+      (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float'));
+    const beautyTexType = supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
+    const initVirt = computeVirtualSize(window.innerWidth, window.innerHeight);
+
+    function createPixelRenderTarget(w, h, type) {
+      const rt = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        type,
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
+      rt.texture.generateMipmaps = false;
+      rt.depthTexture = new THREE.DepthTexture(w, h);
+      rt.depthTexture.minFilter = THREE.NearestFilter;
+      rt.depthTexture.magFilter = THREE.NearestFilter;
+      return rt;
+    }
+
+    const beautyRT = createPixelRenderTarget(initVirt.w, initVirt.h, beautyTexType);
+    const outlineRT = createPixelRenderTarget(initVirt.w, initVirt.h, THREE.UnsignedByteType);
+    const outlineNormalMat = new THREE.MeshNormalMaterial();
+
+    const postScene = new THREE.Scene();
+    const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const pixelCompositeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tBeauty: { value: beautyRT.texture },
+        tBeautyDepth: { value: beautyRT.depthTexture },
+        tNormal: { value: outlineRT.texture },
+        tOutlineDepth: { value: outlineRT.depthTexture },
+        uResolution: { value: new THREE.Vector4(initVirt.w, initVirt.h, 1 / initVirt.w, 1 / initVirt.h) },
+        uCameraNear: { value: camera.near },
+        uCameraFar: { value: camera.far },
+        uOutlineColorSRGB: { value: new THREE.Vector3(0.10, 0.08, 0.12) },
+        uOutlineAlpha: { value: 0.78 },
+        uBevelStrength: { value: 0.14 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision highp float;
+
+        uniform sampler2D tBeauty;
+        uniform sampler2D tBeautyDepth;
+        uniform sampler2D tNormal;
+        uniform sampler2D tOutlineDepth;
+        uniform vec4 uResolution;
+        uniform float uCameraNear;
+        uniform float uCameraFar;
+        uniform vec3 uOutlineColorSRGB;
+        uniform float uOutlineAlpha;
+        uniform float uBevelStrength;
+
+        varying vec2 vUv;
+
+        float linearizeDepth(float d) {
+          float z = d * 2.0 - 1.0;
+          return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear));
+        }
+
+        float sampleOutline(vec2 uv, out float linDepth, out vec3 viewNormal) {
+          float bDepth = linearizeDepth(texture2D(tBeautyDepth, uv).r);
+          vec4 nSamp = texture2D(tNormal, uv);
+          linDepth = bDepth;
+          if (nSamp.a < 0.5) {
+            viewNormal = vec3(0.0, 0.0, 1.0);
+            return 0.0;
+          }
+          float oDepth = linearizeDepth(texture2D(tOutlineDepth, uv).r);
+          if (oDepth > bDepth * 1.008 + 0.08) {
+            viewNormal = vec3(0.0, 0.0, 1.0);
+            return 0.0;
+          }
+          linDepth = oDepth;
+          viewNormal = normalize(nSamp.rgb * 2.0 - 1.0);
+          return 1.0;
+        }
+
+        void main() {
+          vec2 pixelCoord = floor(vUv * uResolution.xy);
+          vec2 uv = (pixelCoord + 0.5) * uResolution.zw;
+          vec2 texel = uResolution.zw;
+
+          vec4 beauty = texture2D(tBeauty, uv);
+
+          float dC;
+          vec3 nC;
+          float mC = sampleOutline(uv, dC, nC);
+
+          float outerEdge = 0.0;
+          float innerDepthEdge = 0.0;
+          float bevelHighlight = 0.0;
+          float nearestActorDepth = 999.0;
+
+          vec2 offsets[4];
+          offsets[0] = vec2( 1.0,  0.0);
+          offsets[1] = vec2(-1.0,  0.0);
+          offsets[2] = vec2( 0.0,  1.0);
+          offsets[3] = vec2( 0.0, -1.0);
+
+          vec3 bevelBias = normalize(vec3(0.8, 1.0, 0.4));
+
+          for (int i = 0; i < 4; i++) {
+            vec2 nUv = clamp(uv + offsets[i] * texel, texel * 0.5, 1.0 - texel * 0.5);
+            float dN;
+            vec3 nN;
+            float mN = sampleOutline(nUv, dN, nN);
+
+            if (mN > 0.5) {
+              if (mC < 0.5 && dN <= dC + 0.45) {
+                outerEdge = 1.0;
+                nearestActorDepth = min(nearestActorDepth, dN);
+              }
+              if (mC > 0.5) {
+                float relJump = (dC - dN) / max(dN, 0.5);
+                if (relJump > 0.032) {
+                  innerDepthEdge = 1.0;
+                  nearestActorDepth = min(nearestActorDepth, dN);
+                } else if (abs(dC - dN) < dC * 0.025) {
+                  float nDiff = dot(nC - nN, bevelBias);
+                  float nAngle = 1.0 - max(0.0, dot(nC, nN));
+                  if (nDiff > 0.05 && nAngle > 0.28) {
+                    bevelHighlight = 1.0;
+                  }
+                }
+              }
+            }
+          }
+
+          vec3 col = beauty.rgb;
+          if (bevelHighlight > 0.5 && outerEdge < 0.5 && innerDepthEdge < 0.5) {
+            col *= (1.0 + uBevelStrength);
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+
+          float edge = max(outerEdge, innerDepthEdge);
+          if (edge > 0.5) {
+            float distFade = 1.0 - smoothstep(42.0, 72.0, nearestActorDepth) * 0.65;
+            float alpha = uOutlineAlpha * distFade;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uOutlineColorSRGB, alpha);
+          }
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pixelCompositeMat);
+    postScene.add(postQuad);
+
+    const savedClearColor = new THREE.Color();
+    function renderPixelatedFrame() {
+      // Pass 1: Low-res beauty + depth (full scene on layer 0)
+      camera.layers.set(0);
+      renderer.setRenderTarget(beautyRT);
+      renderer.render(scene, camera);
+
+      // Pass 2: Low-res normal + outline mask + depth (OUTLINE_LAYER only)
+      renderer.getClearColor(savedClearColor);
+      const savedClearAlpha = renderer.getClearAlpha();
+      const savedOverride = scene.overrideMaterial;
+
+      camera.layers.set(OUTLINE_LAYER);
+      scene.overrideMaterial = outlineNormalMat;
+      renderer.setRenderTarget(outlineRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+
+      scene.overrideMaterial = savedOverride;
+      renderer.setClearColor(savedClearColor, savedClearAlpha);
+      camera.layers.set(0);
+
+      // Pass 3: Upscale nearest + crisp 1-virtual-pixel outline composite to screen
+      renderer.setRenderTarget(null);
+      renderer.render(postScene, postCam);
+    }
+
+    function resizePixelTargets(cssW, cssH) {
+      const { w, h } = computeVirtualSize(cssW, cssH);
+      beautyRT.setSize(w, h);
+      outlineRT.setSize(w, h);
+      pixelCompositeMat.uniforms.uResolution.value.set(w, h, 1 / w, 1 / h);
+    }
 
     // Warm sunlit sky dome
     const skyMat = new THREE.ShaderMaterial({
@@ -2145,6 +2265,7 @@
         // glowing rune crystal shard on pillar
         const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glowBandMat);
         gem.position.set(0, 1.6 + h * 0.45, 0.72);
+        addOutline(gem);
         pGroup.add(gem);
 
         envGroup.add(pGroup);
@@ -2207,6 +2328,7 @@
           color: i % 2 === 0 ? 0xffdf80 : 0x70ecff,
           transparent: true,
           opacity: 0.72,
+          depthWrite: false,
         });
         const m = new THREE.Mesh(moteGeo, mat);
         const a = rand() * Math.PI * 2;
@@ -2236,7 +2358,7 @@
       // Crisp foot ring for clear position read against red AoEs
       const footRing = new THREE.Mesh(
         new THREE.RingGeometry(0.68, 0.84, 24),
-        new THREE.MeshBasicMaterial({ color: 0x78e8ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ color: 0x78e8ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
       );
       footRing.rotation.x = -Math.PI / 2;
       footRing.position.y = 0.04;
@@ -2286,6 +2408,7 @@
 
       const chestCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), runeMat);
       chestCrest.position.set(0, 1.32, 0.31);
+      addOutline(chestCrest);
       bodyPivot.add(chestCrest);
 
       // Golden-trimmed pauldrons
@@ -2299,6 +2422,7 @@
         const trim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 5, 10), goldMat);
         trim.position.set(s * 0.6, 1.48, 0);
         trim.rotation.x = Math.PI / 2;
+        addOutline(trim);
         bodyPivot.add(trim);
       }
 
@@ -2312,6 +2436,7 @@
 
       const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.25), new THREE.MeshBasicMaterial({ color: 0x1c1614 }));
       visor.position.set(0, -0.02, 0.28);
+      addOutline(visor);
       head.add(visor);
 
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.3), goldMat);
@@ -2359,6 +2484,7 @@
       leftArm.add(shield);
       const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), goldMat);
       shieldBoss.position.set(-0.24, -0.32, 0.12);
+      addOutline(shieldBoss);
       leftArm.add(shieldBoss);
       bodyPivot.add(leftArm);
 
@@ -2375,6 +2501,7 @@
       swordGroup.rotation.x = Math.PI / 2 - 0.18;
 
       const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 6), new THREE.MeshToonMaterial({ gradientMap: toonGradient, color: 0x5c341e }));
+      addOutline(grip);
       swordGroup.add(grip);
       const guard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.11, 0.16), goldMat);
       guard.position.y = 0.24;
@@ -2392,6 +2519,7 @@
       swordGroup.add(tip);
       const hiltGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), runeMat);
       hiltGem.position.set(0, 0.24, 0.09);
+      addOutline(hiltGem);
       swordGroup.add(hiltGem);
 
       swordArmPivot.add(swordGroup);
@@ -2500,6 +2628,7 @@
       coreGroup.add(coreFrame);
       const coreMat = new THREE.MeshBasicMaterial({ color: 0x5bf2ff });
       const coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.22, 0), coreMat);
+      addOutline(coreMesh);
       coreGroup.add(coreMesh);
       const coreLight = new THREE.PointLight(0x3ce0ff, 2.2, 16);
       coreLight.position.set(0, 0, 1.5);
@@ -2555,6 +2684,7 @@
         // Glowing eyes
         const eye = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.32, 0.25), eyeMat);
         eye.position.set(s * 0.78, 0.28, 1.48);
+        addOutline(eye);
         headPivot.add(eye);
       }
 
@@ -2567,6 +2697,7 @@
       // Glowing throat inside mouth
       const mouthGlow = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 0.6), coreMat);
       mouthGlow.position.set(0, 0.32, 0.7);
+      addOutline(mouthGlow);
       jawPivot.add(mouthGlow);
       headPivot.add(jawPivot);
       torsoPivot.add(headPivot);
@@ -2638,7 +2769,7 @@
         // Subtle orange-amber target indicator ring under grounded hand so players know it's hittable
         const hitHint = new THREE.Mesh(
           new THREE.RingGeometry(2.35, 2.7, 28),
-          new THREE.MeshBasicMaterial({ color: 0xffd268, transparent: true, opacity: 0.38, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ color: 0xffd268, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false })
         );
         hitHint.rotation.x = -Math.PI / 2;
         hitHint.position.y = 0.05;
@@ -2820,7 +2951,7 @@
       const scale = opts.scale ?? 1.0;
       const gravity = opts.gravity ?? 14;
       const useShard = opts.shard ?? false;
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false });
       for (let i = 0; i < count; i++) {
         const m = new THREE.Mesh(useShard ? shardGeo : boxPartGeo, mat.clone());
         m.position.copy(pos);
@@ -2963,7 +3094,7 @@
         const curve = new THREE.CatmullRomCurve3(pts);
         const radius = b === 0 ? 0.34 : 0.16;
         const tubeGeo = new THREE.TubeGeometry(curve, 18, radius, 6, false);
-        const tubeMat = new THREE.MeshBasicMaterial({ color: b === 0 ? 0xffffff : 0xfff07a, transparent: true, opacity: 1 });
+        const tubeMat = new THREE.MeshBasicMaterial({ color: b === 0 ? 0xffffff : 0xfff07a, transparent: true, opacity: 1, depthWrite: false });
         const bolt = new THREE.Mesh(tubeGeo, tubeMat);
         group.add(bolt);
         boltMats.push(tubeMat);
@@ -3001,7 +3132,7 @@
       addOutline(rock, 0.08, 0x260c06);
       group.add(rock);
 
-      const trailMat = new THREE.MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.78 });
+      const trailMat = new THREE.MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.78, depthWrite: false });
       const trail = new THREE.Mesh(new THREE.ConeGeometry(1.12, 4.4, 7), trailMat);
       trail.position.y = 2.6;
       group.add(trail);
@@ -4307,7 +4438,7 @@
 
       if (hitstopTimer > 0) {
         hitstopTimer -= rawDt;
-        renderer.render(scene, camera);
+        renderPixelatedFrame();
         return;
       }
 
@@ -4469,13 +4600,15 @@
       }
 
       if (gameState === 'playing') updateHUD();
-      renderer.render(scene, camera);
+      renderPixelatedFrame();
     }
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
+      resizePixelTargets(window.innerWidth, window.innerHeight);
     });
 
     // Expose safe read-only debug/status hook? Keep minimal & clean on window? Not needed.
