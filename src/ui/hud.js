@@ -1,4 +1,6 @@
-// HUD controller, event banner & floating damage numbers (M0 parity)
+// HUD controller, event banner & floating damage numbers
+import { QUALITY_ORDER, QUALITY_PRESETS } from '../config.js';
+import { saveSettings } from '../core/storage.js';
 
 export function createHudController(ctx) {
   const { THREE } = ctx;
@@ -59,6 +61,7 @@ export function createHudController(ctx) {
     statParts: document.getElementById('stat-parts'),
     statDmg: document.getElementById('stat-dmg'),
     btnLmbMode: document.getElementById('btn-lmb-mode'),
+    btnQuality: document.getElementById('btn-quality'),
     btnSound: document.getElementById('btn-sound'),
     btnHelp: document.getElementById('btn-help'),
     helpPopover: document.getElementById('help-popover'),
@@ -187,15 +190,30 @@ export function createHudController(ctx) {
   }
 
   function bindToolbarButtons() {
+    const initPreset = QUALITY_PRESETS[ctx.quality] || QUALITY_PRESETS.high;
+    ui.btnQuality.textContent = initPreset.label;
+    ui.btnSound.textContent = ctx.sfx.enabled ? '🔊 音 ON' : '🔇 音 OFF';
+
     ui.btnLmbMode.addEventListener('click', () => {
       const mode = ctx.input.toggleLmbMode();
       ui.btnLmbMode.textContent = mode === 'attack' ? '左クリック: 攻撃' : '左クリック: 移動';
       ui.btnLmbMode.classList.toggle('active-alt', mode === 'move');
+      saveSettings({ lmbMode: mode });
+    });
+    ui.btnQuality.addEventListener('click', () => {
+      const idx = QUALITY_ORDER.indexOf(ctx.quality);
+      const nextKey = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
+      ctx.quality = nextKey;
+      ctx.pipeline.setQuality(nextKey);
+      ctx.env.setQuality(nextKey);
+      ui.btnQuality.textContent = QUALITY_PRESETS[nextKey].label;
+      saveSettings({ quality: nextKey });
     });
     ui.btnSound.addEventListener('click', () => {
       ctx.sfx.init();
       const on = ctx.sfx.toggle();
       ui.btnSound.textContent = on ? '🔊 音 ON' : '🔇 音 OFF';
+      saveSettings({ soundEnabled: on });
     });
     ui.btnHelp.addEventListener('click', () => {
       ui.helpPopover.classList.toggle('open');

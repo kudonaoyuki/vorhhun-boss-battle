@@ -1,6 +1,6 @@
 // Arena environment builder (M0 parity: cobblestone floating arena, cliffs, cloud sea & motes)
 import { ARENA_RADIUS } from '../config.js';
-import { addOutline, createToonMaterial } from '../graphics/materials.js';
+import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 import { makeSeededRand } from '../graphics/textures.js';
 
 export function buildEnvironment(ctx, _biomeConfig) {
@@ -77,6 +77,7 @@ export function buildEnvironment(ctx, _biomeConfig) {
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glowBandMat);
     gem.position.set(0, 1.6 + h * 0.45, 0.72);
     addOutline(gem);
+    addEmissive(gem);
     pGroup.add(gem);
 
     envGroup.add(pGroup);
@@ -142,6 +143,7 @@ export function buildEnvironment(ctx, _biomeConfig) {
       depthWrite: false,
     });
     const m = new THREE.Mesh(moteGeo, mat);
+    addEmissive(m);
     const a = rand() * Math.PI * 2;
     const r = 3 + rand() * 14.5;
     m.position.set(Math.cos(a) * r, rand() * 9, Math.sin(a) * r);

@@ -1,5 +1,5 @@
-// VFX, telegraphs, meteors, cracks & particles manager (M0 parity)
-import { addOutline, createToonMaterial } from '../graphics/materials.js';
+// VFX, telegraphs, meteors, cracks & particles manager
+import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 
 export function createVfxManager(ctx) {
   const { THREE, scene } = ctx;
@@ -215,6 +215,7 @@ export function createVfxManager(ctx) {
     const seal = new THREE.Mesh(new THREE.RingGeometry(3.8, 5.1, 32), sealMat);
     seal.rotation.x = -Math.PI / 2;
     seal.position.y = 0.14;
+    addEmissive(seal);
     group.add(seal);
     disposables.push(seal.geometry, sealMat);
 
@@ -241,6 +242,7 @@ export function createVfxManager(ctx) {
       const tubeGeo = new THREE.TubeGeometry(curve, 18, radius, 6, false);
       const tubeMat = new THREE.MeshBasicMaterial({ color: b === 0 ? 0xffffff : 0xfff07a, transparent: true, opacity: 1, depthWrite: false });
       const bolt = new THREE.Mesh(tubeGeo, tubeMat);
+      addEmissive(bolt);
       group.add(bolt);
       boltMats.push(tubeMat);
       disposables.push(tubeGeo, tubeMat);

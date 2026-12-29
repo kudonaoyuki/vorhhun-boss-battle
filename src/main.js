@@ -126,6 +126,12 @@ window.addEventListener('resize', () => {
   ctx.pipeline.resize();
 });
 
+window.__vorhhunDebug = {
+  getQuality: () => ctx.quality,
+  getVirtualSize: () => ctx.pipeline.getVirtualSize(),
+  getDrawCalls: () => ctx.renderer.info.render.calls,
+};
+
 updateArmSegments(ctx.boss, ctx.boss.hands.right, ctx.elapsed);
 updateArmSegments(ctx.boss, ctx.boss.hands.left, ctx.elapsed);
 animate();

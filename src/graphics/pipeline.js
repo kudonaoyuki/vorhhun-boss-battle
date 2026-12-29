@@ -1,9 +1,10 @@
-// Pixel 3D rendering pipeline, sky dome & lighting (M0 parity: 360p + 1px outline)
-import { OUTLINE_LAYER } from './materials.js';
-import { VIRTUAL_HEIGHT } from '../config.js';
+// Pixel 3D rendering pipeline: preset resolutions, 1px outlines, selective 2-pass bloom & lighting
+import { OUTLINE_LAYER, EMISSIVE_LAYER } from './materials.js';
+import { QUALITY_PRESETS, computeVirtualSize } from '../config.js';
 
 export function createRenderPipeline(THREE, container, initialQuality = 'high') {
-  let quality = initialQuality;
+  let preset = QUALITY_PRESETS[initialQuality] || QUALITY_PRESETS.high;
+  let quality = preset.key;
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -22,20 +23,16 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
   camera.lookAt(0, 1.8, -4.0);
 
   // =========================================================================
-  // PIXEL 3D PIPELINE (360p NearestFilter + 1-virtual-pixel outlines)
+  // PIXEL 3D + 1PX OUTLINE + SELECTIVE 2-PASS BLOOM PIPELINE
   // =========================================================================
-  function computeVirtualSize(cssW, cssH) {
-    const h = Math.max(180, Math.min(VIRTUAL_HEIGHT, Math.round(cssH)));
-    const w = Math.max(160, Math.round(h * (cssW / Math.max(1, cssH))));
-    return { w, h };
-  }
-
   const supportsHalfFloatRT =
     renderer.capabilities.isWebGL2 &&
     (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float'));
   const beautyTexType = supportsHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-  const initVirt = computeVirtualSize(window.innerWidth, window.innerHeight);
+  const initVirt = computeVirtualSize(window.innerWidth, window.innerHeight, preset);
+  let bloomW = Math.max(64, initVirt.w >> 1);
+  let bloomH = Math.max(64, initVirt.h >> 1);
 
   function createPixelRenderTarget(w, h, type) {
     const rt = new THREE.WebGLRenderTarget(w, h, {
@@ -52,23 +49,88 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
     return rt;
   }
 
+  function createBloomRenderTarget(w, h, type, depthBuffer) {
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      type,
+      depthBuffer,
+      stencilBuffer: false,
+    });
+    rt.texture.generateMipmaps = false;
+    return rt;
+  }
+
   const beautyRT = createPixelRenderTarget(initVirt.w, initVirt.h, beautyTexType);
   const outlineRT = createPixelRenderTarget(initVirt.w, initVirt.h, THREE.UnsignedByteType);
-  const outlineNormalMat = new THREE.MeshNormalMaterial();
+  const emissiveRT = createBloomRenderTarget(bloomW, bloomH, beautyTexType, true);
+  const bloomPingRT = createBloomRenderTarget(bloomW, bloomH, beautyTexType, false);
+  const bloomPongRT = createBloomRenderTarget(bloomW, bloomH, beautyTexType, false);
 
-  const postScene = new THREE.Scene();
+  const outlineNormalMat = new THREE.MeshNormalMaterial();
+  // polygonOffset prevents Z-fighting on meshes present in both OUTLINE_LAYER and EMISSIVE_LAYER
+  const blackOccluderMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 2,
+  });
+
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+
+  // Separable 5-tap Gaussian blur scene
+  const blurScene = new THREE.Scene();
+  const blurMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tInput: { value: emissiveRT.texture },
+      uDirection: { value: new THREE.Vector2(1.35 / bloomW, 0) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform sampler2D tInput;
+      uniform vec2 uDirection;
+      varying vec2 vUv;
+      void main() {
+        vec3 sum = texture2D(tInput, vUv).rgb * 0.227027;
+        sum += texture2D(tInput, vUv + uDirection * 1.0).rgb * 0.1945946;
+        sum += texture2D(tInput, vUv - uDirection * 1.0).rgb * 0.1945946;
+        sum += texture2D(tInput, vUv + uDirection * 2.0).rgb * 0.1216216;
+        sum += texture2D(tInput, vUv - uDirection * 2.0).rgb * 0.1216216;
+        sum += texture2D(tInput, vUv + uDirection * 3.0).rgb * 0.054054;
+        sum += texture2D(tInput, vUv - uDirection * 3.0).rgb * 0.054054;
+        sum += texture2D(tInput, vUv + uDirection * 4.0).rgb * 0.016216;
+        sum += texture2D(tInput, vUv - uDirection * 4.0).rgb * 0.016216;
+        gl_FragColor = vec4(sum, 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  blurScene.add(new THREE.Mesh(quadGeo, blurMat));
+
+  // Final nearest-neighbor composite + 1-virtual-pixel outlines + bloom
+  const postScene = new THREE.Scene();
   const pixelCompositeMat = new THREE.ShaderMaterial({
     uniforms: {
       tBeauty: { value: beautyRT.texture },
       tBeautyDepth: { value: beautyRT.depthTexture },
       tNormal: { value: outlineRT.texture },
       tOutlineDepth: { value: outlineRT.depthTexture },
+      tBloom: { value: bloomPongRT.texture },
+      uBloomStrength: { value: preset.bloom ? 0.72 : 0.0 },
       uResolution: { value: new THREE.Vector4(initVirt.w, initVirt.h, 1 / initVirt.w, 1 / initVirt.h) },
       uCameraNear: { value: camera.near },
       uCameraFar: { value: camera.far },
-      uOutlineColorSRGB: { value: new THREE.Vector3(0.10, 0.08, 0.12) },
-      uOutlineAlpha: { value: 0.78 },
+      uOutlineColorSRGB: { value: new THREE.Vector3(0.09, 0.08, 0.13) },
+      uOutlineAlpha: { value: 0.80 },
       uBevelStrength: { value: 0.14 },
     },
     vertexShader: `
@@ -85,6 +147,8 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
       uniform sampler2D tBeautyDepth;
       uniform sampler2D tNormal;
       uniform sampler2D tOutlineDepth;
+      uniform sampler2D tBloom;
+      uniform float uBloomStrength;
       uniform vec4 uResolution;
       uniform float uCameraNear;
       uniform float uCameraFar;
@@ -173,6 +237,10 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
           col *= (1.0 + uBevelStrength);
         }
 
+        if (uBloomStrength > 0.001) {
+          col += texture2D(tBloom, vUv).rgb * uBloomStrength;
+        }
+
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -188,8 +256,7 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
     depthTest: false,
     depthWrite: false,
   });
-  const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pixelCompositeMat);
-  postScene.add(postQuad);
+  postScene.add(new THREE.Mesh(quadGeo, pixelCompositeMat));
 
   const savedClearColor = new THREE.Color();
   function renderPixelatedFrame() {
@@ -214,16 +281,65 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
     renderer.setClearColor(savedClearColor, savedClearAlpha);
     camera.layers.set(0);
 
-    // Pass 3: Upscale nearest + crisp 1-virtual-pixel outline composite to screen
+    // Pass 3 & 4: Selective emissive extraction + 2-pass Gaussian blur
+    if (preset.bloom) {
+      const prevAutoClear = renderer.autoClear;
+      const prevFog = scene.fog;
+      const prevOverride = scene.overrideMaterial;
+      renderer.getClearColor(savedClearColor);
+      const prevAlpha = renderer.getClearAlpha();
+
+      // Pass 3a: Solid depth pre-pass using OUTLINE_LAYER so transparent VFX never mask glow
+      scene.fog = null;
+      scene.overrideMaterial = blackOccluderMat;
+      camera.layers.set(OUTLINE_LAYER);
+      renderer.setRenderTarget(emissiveRT);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+
+      // Pass 3b: Render EMISSIVE_LAYER only with depth test ON
+      renderer.autoClear = false;
+      scene.overrideMaterial = null;
+      camera.layers.set(EMISSIVE_LAYER);
+      renderer.render(scene, camera);
+
+      // Restore state
+      renderer.autoClear = prevAutoClear;
+      scene.fog = prevFog;
+      scene.overrideMaterial = prevOverride;
+      renderer.setClearColor(savedClearColor, prevAlpha);
+      camera.layers.set(0);
+
+      // Pass 4a: Horizontal blur -> bloomPingRT
+      blurMat.uniforms.tInput.value = emissiveRT.texture;
+      blurMat.uniforms.uDirection.value.set(1.35 / bloomW, 0);
+      renderer.setRenderTarget(bloomPingRT);
+      renderer.render(blurScene, postCam);
+
+      // Pass 4b: Vertical blur -> bloomPongRT
+      blurMat.uniforms.tInput.value = bloomPingRT.texture;
+      blurMat.uniforms.uDirection.value.set(0, 1.35 / bloomH);
+      renderer.setRenderTarget(bloomPongRT);
+      renderer.render(blurScene, postCam);
+    }
+
+    // Pass 5: Nearest upscale + 1px outline + additive bloom composite
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
   }
 
   function resizePixelTargets(cssW, cssH) {
-    const { w, h } = computeVirtualSize(cssW, cssH);
+    const { w, h } = computeVirtualSize(cssW, cssH, preset);
     beautyRT.setSize(w, h);
     outlineRT.setSize(w, h);
     pixelCompositeMat.uniforms.uResolution.value.set(w, h, 1 / w, 1 / h);
+
+    bloomW = Math.max(64, w >> 1);
+    bloomH = Math.max(64, h >> 1);
+    emissiveRT.setSize(bloomW, bloomH);
+    bloomPingRT.setSize(bloomW, bloomH);
+    bloomPongRT.setSize(bloomW, bloomH);
   }
 
   // Warm sunlit sky dome
@@ -262,11 +378,11 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(190, 24, 16), skyMat);
   scene.add(skyDome);
 
-  // Bright warm fantasy lighting
-  const sunLight = new THREE.DirectionalLight(0xfff1d0, 1.88);
-  sunLight.position.set(22, 38, 22);
+  // T-05: Upper-left warm sun casting diagonal bottom-right shadows + cool-teal ground bounce
+  const sunLight = new THREE.DirectionalLight(0xfff0cc, 1.95);
+  sunLight.position.set(-20, 36, 18);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
   sunLight.shadow.camera.near = 6;
   sunLight.shadow.camera.far = 110;
   const sh = 26;
@@ -278,10 +394,10 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
   sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x88ccff, 0xd89d65, 1.05);
+  const hemiLight = new THREE.HemisphereLight(0x86c8e8, 0x4a6e64, 1.05);
   scene.add(hemiLight);
 
-  const ambientLight = new THREE.AmbientLight(0xfff5e4, 0.34);
+  const ambientLight = new THREE.AmbientLight(0xdceae6, 0.28);
   scene.add(ambientLight);
 
   return {
@@ -298,13 +414,24 @@ export function createRenderPipeline(THREE, container, initialQuality = 'high') 
       resizePixelTargets(window.innerWidth, window.innerHeight);
     },
     setQuality(nextQuality) {
-      quality = nextQuality;
+      preset = QUALITY_PRESETS[nextQuality] || QUALITY_PRESETS.high;
+      quality = preset.key;
+      pixelCompositeMat.uniforms.uBloomStrength.value = preset.bloom ? 0.72 : 0.0;
+      const sz = preset.shadowMapSize;
+      if (sunLight.shadow.mapSize.x !== sz || sunLight.shadow.mapSize.y !== sz) {
+        sunLight.shadow.mapSize.set(sz, sz);
+        if (sunLight.shadow.map) {
+          sunLight.shadow.map.dispose();
+          sunLight.shadow.map = null;
+        }
+      }
+      resizePixelTargets(window.innerWidth, window.innerHeight);
     },
     getQuality() {
       return quality;
     },
     getVirtualSize() {
-      return computeVirtualSize(window.innerWidth, window.innerHeight);
+      return computeVirtualSize(window.innerWidth, window.innerHeight, preset);
     },
   };
 }

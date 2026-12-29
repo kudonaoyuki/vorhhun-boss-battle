@@ -1,5 +1,5 @@
-// Player knight model, animation & movement (M0 parity)
-import { addOutline, createToonMaterial } from '../graphics/materials.js';
+// Player knight model, animation & movement
+import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 
 export function createPlayer(ctx, classConfig) {
   const { THREE, scene } = ctx;
@@ -10,7 +10,13 @@ export function createPlayer(ctx, classConfig) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  const steelMat = createToonMaterial(THREE, { color: 0xd9e4ef, emissive: 0x1d2633, emissiveIntensity: 0.12 });
+  const steelMat = createToonMaterial(THREE, {
+    color: 0xd9e4ef,
+    emissive: 0x1d2633,
+    emissiveIntensity: 0.12,
+    rimColor: 0xfff4d2,
+    rimStrength: 0.28,
+  });
   const darkSteelMat = createToonMaterial(THREE, { color: 0x627082 });
   const goldMat = createToonMaterial(THREE, { color: 0xf0c559, emissive: 0x452d08, emissiveIntensity: 0.18 });
   const capeMat = createToonMaterial(THREE, { color: 0xd92638, side: THREE.DoubleSide });
@@ -25,6 +31,15 @@ export function createPlayer(ctx, classConfig) {
   footRing.rotation.x = -Math.PI / 2;
   footRing.position.y = 0.04;
   root.add(footRing);
+
+  // Soft ground contact shadow under knight
+  const contactShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.92, 18),
+    new THREE.MeshBasicMaterial({ color: 0x0c161e, transparent: true, opacity: 0.44, depthWrite: false })
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.03;
+  root.add(contactShadow);
 
   // Legs
   const legGeo = new THREE.BoxGeometry(0.32, 0.74, 0.34);
@@ -71,6 +86,7 @@ export function createPlayer(ctx, classConfig) {
   const chestCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), runeMat);
   chestCrest.position.set(0, 1.32, 0.31);
   addOutline(chestCrest);
+  addEmissive(chestCrest);
   bodyPivot.add(chestCrest);
 
   // Golden-trimmed pauldrons
@@ -182,6 +198,7 @@ export function createPlayer(ctx, classConfig) {
   const hiltGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), runeMat);
   hiltGem.position.set(0, 0.24, 0.09);
   addOutline(hiltGem);
+  addEmissive(hiltGem);
   swordGroup.add(hiltGem);
 
   swordArmPivot.add(swordGroup);

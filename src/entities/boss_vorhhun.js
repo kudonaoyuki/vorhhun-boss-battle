@@ -1,6 +1,6 @@
-// Colossal rock titan boss Vorhhun: model, articulated hands & AI (M0 parity)
+// Colossal rock titan boss Vorhhun: model, articulated hands & AI
 import { BOSS_BASE_Z } from '../config.js';
-import { addOutline, createToonMaterial } from '../graphics/materials.js';
+import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 
 export function createCrystalCluster(THREE, mat, count, scale = 1.0) {
   const g = new THREE.Group();
@@ -15,6 +15,7 @@ export function createCrystalCluster(THREE, mat, count, scale = 1.0) {
     const s = 0.72 + (i % 3) * 0.28;
     m.scale.setScalar(s);
     addOutline(m, 0.055 * scale, 0x102835);
+    addEmissive(m);
     g.add(m);
   }
   return g;
@@ -30,7 +31,13 @@ export function createVorhhunBoss(ctx, bossConfig) {
   root.position.set(0, 0, bossBaseZ);
   scene.add(root);
 
-  const torsoMat = createToonMaterial(THREE, { map: mossyRockTex, color: 0xa89b88, emissive: 0x000000 });
+  const torsoMat = createToonMaterial(THREE, {
+    map: mossyRockTex,
+    color: 0xa89b88,
+    emissive: 0x000000,
+    rimColor: 0xffecc2,
+    rimStrength: 0.22,
+  });
   const darkRockMat = createToonMaterial(THREE, { map: mossyRockTex, color: 0x706458 });
   const mossMat = createToonMaterial(THREE, { color: 0x5ca642 });
   const crystalMat = createToonMaterial(THREE, {
@@ -70,6 +77,7 @@ export function createVorhhunBoss(ctx, bossConfig) {
   const coreMat = new THREE.MeshBasicMaterial({ color: 0x5bf2ff });
   const coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.22, 0), coreMat);
   addOutline(coreMesh);
+  addEmissive(coreMesh);
   coreGroup.add(coreMesh);
   const coreLight = new THREE.PointLight(0x3ce0ff, 2.2, 16);
   coreLight.position.set(0, 0, 1.5);
@@ -126,6 +134,7 @@ export function createVorhhunBoss(ctx, bossConfig) {
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.32, 0.25), eyeMat);
     eye.position.set(s * 0.78, 0.28, 1.48);
     addOutline(eye);
+    addEmissive(eye);
     headPivot.add(eye);
   }
 
@@ -139,6 +148,7 @@ export function createVorhhunBoss(ctx, bossConfig) {
   const mouthGlow = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 0.6), coreMat);
   mouthGlow.position.set(0, 0.32, 0.7);
   addOutline(mouthGlow);
+  addEmissive(mouthGlow);
   jawPivot.add(mouthGlow);
   headPivot.add(jawPivot);
   torsoPivot.add(headPivot);
@@ -146,7 +156,13 @@ export function createVorhhunBoss(ctx, bossConfig) {
   // Helper to build articulated giant stone hands + floating boulder forearms
   // Viewer-left is Vorhhun's RIGHT hand (右手); Viewer-right is Vorhhun's LEFT hand (左手)
   function buildHand(sideKey, label, signX) {
-    const handMat = createToonMaterial(THREE, { map: mossyRockTex, color: 0xa2937f, emissive: 0x000000 });
+    const handMat = createToonMaterial(THREE, {
+      map: mossyRockTex,
+      color: 0xa2937f,
+      emissive: 0x000000,
+      rimColor: 0xffecc2,
+      rimStrength: 0.22,
+    });
     const handCrystalMat = createToonMaterial(THREE, {
       map: crystalTex,
       color: 0x66f3ff,
