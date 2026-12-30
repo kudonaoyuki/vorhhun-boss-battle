@@ -1,7 +1,7 @@
 // Main entry point & game loop orchestrator (M0 parity)
 import { MOSSY_RUINS_BIOME } from './data/biomes/mossy_ruins.js';
 import { VORHHUN_BOSS } from './data/bosses/vorhhun.js';
-import { KNIGHT_CLASS } from './data/classes/knight.js';
+import { getClassById } from './data/classes/index.js';
 import { loadSave } from './core/storage.js';
 import { createSoundFX } from './core/audio.js';
 import { createGameContext } from './core/state.js';
@@ -32,7 +32,7 @@ const save = loadSave();
 const ctx = createGameContext(THREE, {
   biome: MOSSY_RUINS_BIOME,
   boss: VORHHUN_BOSS,
-  playerClass: KNIGHT_CLASS,
+  playerClass: getClassById(save.progress.selectedClass),
   quality: save.settings.quality || 'hd',
 });
 
@@ -57,6 +57,7 @@ ctx.input = createInputController(ctx);
 
 ctx.input.bindEvents();
 ctx.hud.bindToolbarButtons();
+ctx.hud.applyClassUI(ctx.classConfig);
 
 const clock = new THREE.Clock();
 const camTargetPos = new THREE.Vector3(0, 23.0, 30.2);
@@ -131,6 +132,7 @@ window.addEventListener('resize', () => {
 
 window.__vorhhunDebug = {
   getQuality: () => ctx.quality,
+  getClassId: () => ctx.classConfig.id,
   getVirtualSize: () => ctx.pipeline.getVirtualSize(),
   getDrawCalls: () => ctx.renderer.info.render.calls,
 };

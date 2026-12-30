@@ -1,5 +1,6 @@
 // VFX, telegraphs, meteors, cooling lava cracks, dust puffs, bursts & particles
 import { EMISSIVE_LAYER, addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
+import { createClassSkillVfx } from './vfx_skills.js';
 
 export function createVfxManager(ctx) {
   const { THREE, scene } = ctx;
@@ -13,6 +14,7 @@ export function createVfxManager(ctx) {
   const confettiGeo = new THREE.PlaneGeometry(0.32, 0.24);
   const coolStartCol = new THREE.Color(0xff9944);
   const coolEndCol = new THREE.Color(0x321d14);
+  let classVfx = null;
 
   function createTelegraphRing(x, z, radius, duration, color = 0xff2828) {
     const group = new THREE.Group();
@@ -291,6 +293,8 @@ export function createVfxManager(ctx) {
     });
   }
 
+  classVfx = createClassSkillVfx(ctx, { vfxs, particles, spawnShockwave, spawnParticles });
+
   function clearBossTelegraphs() {
     if (ctx.boss.activeTelegraph) {
       scene.remove(ctx.boss.activeTelegraph.group);
@@ -301,6 +305,7 @@ export function createVfxManager(ctx) {
     for (const m of meteors) scene.remove(m.group);
     meteors.length = 0;
     ctx.boss.meteorSpawnQueue.length = 0;
+    if (classVfx) classVfx.clearProjectiles();
   }
 
   function spawnDustPuffs(x, z, count = 10, spread = 3.6) {
@@ -518,6 +523,7 @@ export function createVfxManager(ctx) {
           crackDecals.splice(i, 1);
         }
       }
+      if (classVfx) classVfx.updateProjectiles(dt);
   }
 
   return {
@@ -539,5 +545,6 @@ export function createVfxManager(ctx) {
     clearBossTelegraphs,
     clearCrackDecals,
     update,
+    ...classVfx,
   };
 }

@@ -1,4 +1,7 @@
-// Combat resolution: hit detection, damage, part breaks, skills, dodge & lifecycle (M0 parity)
+// Combat resolution: hit detection, damage, part breaks, 3-class skills, live switching & lifecycle
+import { getClassById } from '../data/classes/index.js';
+import { createPlayer, disposePlayer } from '../entities/player.js';
+import { saveProgress } from '../core/storage.js';
 
 export function createCombatSystem(ctx) {
   const { THREE } = ctx;
@@ -9,24 +12,11 @@ export function createCombatSystem(ctx) {
     const list = [];
     for (const hand of [ctx.boss.hands.right, ctx.boss.hands.left]) {
       if (hand.pos.y <= 3.1) {
-        list.push({
-          type: 'hand',
-          hand,
-          x: hand.pos.x,
-          z: hand.pos.z,
-          y: 1.5,
-          radius: 2.75,
-        });
+        list.push({ type: 'hand', hand, x: hand.pos.x, z: hand.pos.z, y: 1.5, radius: 2.75 });
       }
     }
     const staggered = ctx.boss.state === 'stagger';
-    list.push({
-      type: 'core',
-      x: 0,
-      z: staggered ? -10.5 : -12.6,
-      y: staggered ? 3.2 : 4.2,
-      radius: staggered ? 4.6 : 3.9,
-    });
+    list.push({ type: 'core', x: 0, z: staggered ? -10.5 : -12.6, y: staggered ? 3.2 : 4.2, radius: staggered ? 4.6 : 3.9 });
     return list;
   }
 
@@ -39,7 +29,6 @@ export function createCombatSystem(ctx) {
     let mult = 0.92 + Math.random() * 0.16;
     let isCrit = Math.random() < (isSkill ? 0.28 : 0.15);
     let tag = '';
-
     if (target.type === 'core' && isStaggered) {
       mult *= 1.5;
       isCrit = true;
@@ -68,9 +57,7 @@ export function createCombatSystem(ctx) {
       hand.flashTimer = 0.11;
       if (!hand.broken) {
         hand.hp = Math.max(0, hand.hp - Math.round(dmg * partBreakMult));
-        if (hand.hp <= 0) {
-          triggerPartBreak(hand);
-        }
+        if (hand.hp <= 0) triggerPartBreak(hand);
       }
     } else {
       ctx.boss.torsoFlash = 0.11;
@@ -79,16 +66,10 @@ export function createCombatSystem(ctx) {
     if (options.mpGain) {
       ctx.player.mp = Math.min(ctx.classConfig.maxMp, ctx.player.mp + options.mpGain);
     }
-
-    // Check Phase 2 transition (< 50% HP)
     if (ctx.boss.hp > 0 && ctx.boss.phase === 1 && ctx.boss.hp <= ctx.boss.maxHp * 0.5) {
       triggerPhaseTwo();
     }
-
-    // Check Victory
-    if (ctx.boss.hp <= 0) {
-      triggerVictory();
-    }
+    if (ctx.boss.hp <= 0) triggerVictory();
     return true;
   }
 
@@ -97,8 +78,6 @@ export function createCombatSystem(ctx) {
     hand.hp = 0;
     hand.crystalsGroup.visible = false;
     ctx.boss.partsBroken += 1;
-
-    // Bonus damage on part break
     ctx.boss.hp = Math.max(0, ctx.boss.hp - ctx.bossConfig.partBreakBonusDmg);
     ctx.totalDamageDealt += ctx.bossConfig.partBreakBonusDmg;
 
@@ -115,7 +94,6 @@ export function createCombatSystem(ctx) {
     ctx.shakeMag = Math.max(ctx.shakeMag, 1.15);
     ctx.hitstopTimer = 0.06;
 
-    // Cancel any current ctx.boss attack & stagger Vorhhun for a big punish window
     ctx.vfx.clearBossTelegraphs();
     if (ctx.boss.hp > 0) {
       ctx.boss.state = 'stagger';
@@ -145,12 +123,66 @@ export function createCombatSystem(ctx) {
     ctx.hud.showBanner('VORHHUN 覚醒！ PHASE 2', true, 3.0);
   }
 
+  function pickRangedTarget(targets) {
+    let tx = ctx.player.root.position.x + Math.sin(ctx.player.facing) * 6.5;
+    let tz = ctx.player.root.position.z + Math.cos(ctx.player.facing) * 6.5;
+    let bestD = Infinity;
+    for (const t of targets) {
+      const d = Math.hypot(t.x - ctx.player.root.position.x, t.z - ctx.player.root.position.z);
+      if (d < bestD) { bestD = d; tx = t.x; tz = t.z; }
+    }
+    if (bestD > 13.5) {
+      tx = Math.max(-9, Math.min(9, ctx.input.worldCursor.x));
+      tz = Math.max(-13, Math.min(6, ctx.input.worldCursor.z));
+    }
+    return { tx, tz };
+  }
 
+  function performMeleeCone(targets, range, dmg, opts = {}) {
+    let hitAny = false;
+    for (const t of targets) {
+      const dx = t.x - ctx.player.root.position.x;
+      const dz = t.z - ctx.player.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= range + t.radius) {
+        let diff = Math.atan2(dx, dz) - ctx.player.facing;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) <= 1.28 || dist < t.radius + 1.2) {
+          applyDamageToBossTarget(t, dmg, {
+            mpGain: hitAny ? 0 : (opts.mpGain ?? 0),
+            partBreakMult: opts.partBreakMult ?? 1.0,
+          });
+          hitAny = true;
+        }
+      }
+    }
+    return hitAny;
+  }
+
+  function startDashAction(aim, { dist, dmg, breakMult, color, dur, invuln, shockColor }) {
+    ctx.player.facing = aim;
+    ctx.player.root.rotation.y = aim;
+    ctx.player.actionState = 'dash';
+    ctx.player.actionTimer = dur;
+    ctx.player.actionDuration = dur;
+    ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, invuln);
+    ctx.player.dashDir.set(Math.sin(aim), 0, Math.cos(aim));
+    ctx.player.dashDist = dist;
+    ctx.player.dashDmg = dmg;
+    ctx.player.dashBreakMult = breakMult;
+    ctx.player.dashFinisherColor = color;
+    ctx.player.dashHitIds.clear();
+    ctx.player.moveTarget = null;
+    ctx.sfx.dash();
+    ctx.vfx.spawnShockwave(ctx.player.root.position.x, ctx.player.root.position.z, 0.3, 2.2, shockColor, 0.28);
+    ctx.vfx.spawnSlashArc(ctx.player.root.position, aim, 4.3, Math.PI * 0.72, color, 0.22, 0.28, 1);
+  }
 
   function triggerSkill(idx) {
     if (ctx.gameState !== 'playing' || ctx.boss.hp <= 0) return;
     const spec = ctx.classConfig.skills[idx];
-    if (ctx.player.cooldowns[idx] > 0.01) return;
+    if (!spec || ctx.player.cooldowns[idx] > 0.01) return;
     if (ctx.player.mp < spec.mp) {
       ctx.hud.showBanner('MP不足！', true, 0.9);
       return;
@@ -161,109 +193,153 @@ export function createCombatSystem(ctx) {
     ctx.player.cooldowns[idx] = spec.cd;
     ctx.hud.flashBtn(ctx.hud.ui.skillBtns[idx]);
 
-    if (idx === 0) {
-      // Normal Slash (3-hit combo, bright white crescent arc)
+    const targets = getBossHitTargets();
+    const t = spec.type;
+
+    if (t === 'melee_arc') {
       ctx.player.comboStep = (ctx.player.comboStep % 3) + 1;
       ctx.player.comboResetTimer = 1.2;
-      const dmgs = [120, 138, 185];
-      const dmg = dmgs[ctx.player.comboStep - 1];
+      const dmg = [120, 138, 185][ctx.player.comboStep - 1];
       const dir = ctx.player.comboStep === 2 ? -1 : 1;
-
+      ctx.player.attackAnimDur = 0.24;
       ctx.player.attackAnimTimer = 0.24;
       ctx.player.attackAnimDir = dir;
-      if (ctx.input.joy.active || ctx.input.keys.size > 0) {
-        // keep manual facing if moving
-      } else {
-        ctx.player.facing = ctx.input.getAimDirection();
-      }
+      if (!(ctx.input.joy.active || ctx.input.keys.size > 0)) ctx.player.facing = ctx.input.getAimDirection();
       ctx.player.root.rotation.y = ctx.player.facing;
-
       ctx.vfx.spawnSlashArc(ctx.player.root.position, ctx.player.facing, ctx.player.comboStep === 3 ? 4.4 : 3.85, Math.PI * 0.9, 0xffffff, 0.14, 0.24, dir);
       ctx.sfx.swing(ctx.player.comboStep === 3 ? 0.85 : 1.05 + ctx.player.comboStep * 0.08);
-
-      // Hit check cone
-      const range = 4.65;
-      const targets = getBossHitTargets();
-      let hitAny = false;
-      for (const t of targets) {
-        const dx = t.x - ctx.player.root.position.x;
-        const dz = t.z - ctx.player.root.position.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist <= range + t.radius) {
-          const ang = Math.atan2(dx, dz);
-          let diff = ang - ctx.player.facing;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          if (Math.abs(diff) <= 1.28 || dist < t.radius + 1.2) {
-            applyDamageToBossTarget(t, dmg, { mpGain: hitAny ? 0 : ctx.classConfig.normalHitMpGain });
-            hitAny = true;
-          }
-        }
+      if (performMeleeCone(targets, 4.65, dmg, { mpGain: ctx.classConfig.normalHitMpGain }) && ctx.player.comboStep === 3) {
+        ctx.shakeMag = Math.max(ctx.shakeMag, 0.28);
       }
-      if (hitAny && ctx.player.comboStep === 3) ctx.shakeMag = Math.max(ctx.shakeMag, 0.28);
-    } else if (idx === 1) {
-      // Skill 1: Dash Slash
-      const aim = ctx.input.getAimDirection();
-      ctx.player.facing = aim;
-      ctx.player.root.rotation.y = aim;
-      ctx.player.actionState = 'dash';
-      ctx.player.actionTimer = 0.24;
-      ctx.player.actionDuration = 0.24;
-      ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.34);
-      ctx.player.dashDir.set(Math.sin(aim), 0, Math.cos(aim));
-      ctx.player.dashHitIds.clear();
-      ctx.player.moveTarget = null;
-      ctx.sfx.dash();
-      ctx.vfx.spawnShockwave(ctx.player.root.position.x, ctx.player.root.position.z, 0.3, 2.1, 0x8beeff, 0.26);
-      ctx.vfx.spawnSlashArc(ctx.player.root.position, aim, 4.3, Math.PI * 0.72, 0xb8f6ff, 0.22, 0.28, 1);
-    } else if (idx === 2) {
-      // Skill 2: Whirlwind Spin Slash (3 hits around ctx.player)
+    } else if (t === 'dash_slash') {
+      startDashAction(ctx.input.getAimDirection(), { dist: 7.6, dmg: 360, breakMult: 1.15, color: 0xffffff, dur: 0.24, invuln: 0.34, shockColor: 0x8beeff });
+    } else if (t === 'whirlwind') {
       ctx.player.actionState = 'spin';
       ctx.player.actionTimer = 0.52;
       ctx.player.actionDuration = 0.52;
       ctx.player.spinTicksDone = 0;
+      ctx.player.spinTicksTotal = 3;
+      ctx.player.spinTickDmg = 175;
+      ctx.player.spinRadius = 4.85;
+      ctx.player.spinBreakMult = 1.1;
       ctx.sfx.whirlwind();
       ctx.vfx.spawnWhirlwindVFX();
-    } else if (idx === 3) {
-      // Skill 3: Thunder Strike (targeted AoE from the sky!)
-      const targets = getBossHitTargets();
-      let tx = ctx.player.root.position.x + Math.sin(ctx.player.facing) * 6.5;
-      let tz = ctx.player.root.position.z + Math.cos(ctx.player.facing) * 6.5;
-      let bestD = Infinity;
-      for (const t of targets) {
-        const d = Math.hypot(t.x - ctx.player.root.position.x, t.z - ctx.player.root.position.z);
-        if (d < bestD) {
-          bestD = d;
-          tx = t.x;
-          tz = t.z;
-        }
-      }
-      // prefer active hand if within generous distance
-      if (bestD > 13.5) {
-        tx = Math.max(-9, Math.min(9, ctx.input.worldCursor.x));
-        tz = Math.max(-13, Math.min(6, ctx.input.worldCursor.z));
-      }
-
+    } else if (t === 'ranged_aoe') {
+      const { tx, tz } = pickRangedTarget(targets);
       ctx.player.facing = Math.atan2(tx - ctx.player.root.position.x, tz - ctx.player.root.position.z);
       ctx.player.root.rotation.y = ctx.player.facing;
       ctx.player.actionState = 'cast';
-      ctx.player.actionTimer = 0.32;
-      ctx.player.actionDuration = 0.32;
-
+      ctx.player.actionTimer = ctx.player.actionDuration = 0.32;
       ctx.vfx.spawnLightningStrike(tx, tz);
       ctx.vfx.spawnShockwave(tx, tz, 0.8, 5.8, 0x7ef3ff, 0.44);
-      ctx.vfx.spawnParticles(new THREE.Vector3(tx, 1.0, tz), 22, 0xfff17a, { speed: 10, upSpeed: 9, life: 0.55, shard: true, scale: 1.05 });
+      ctx.vfx.spawnParticles(new THREE.Vector3(tx, 1.0, tz), 22, 0xfff17a, { speed: 10, upSpeed: 9, life: 0.55, shard: true, scale: 1.05, emissive: true });
       ctx.sfx.thunder();
       ctx.shakeMag = Math.max(ctx.shakeMag, 0.72);
       ctx.hitstopTimer = 0.04;
-
-      const aoeR = 5.4;
-      for (const t of targets) {
-        const d = Math.hypot(t.x - tx, t.z - tz);
-        if (d <= aoeR + t.radius) {
-          applyDamageToBossTarget(t, 640, { isSkill: true, partBreakMult: 1.3 });
+      for (const tg of targets) {
+        if (Math.hypot(tg.x - tx, tg.z - tz) <= 5.4 + tg.radius) {
+          applyDamageToBossTarget(tg, 640, { isSkill: true, partBreakMult: 1.3 });
         }
       }
+    } else if (t === 'katana_combo') {
+      ctx.player.comboStep = (ctx.player.comboStep % 3) + 1;
+      ctx.player.comboResetTimer = 1.25;
+      const dmg = [135, 155, 225][ctx.player.comboStep - 1];
+      const dir = ctx.player.comboStep === 2 ? -1 : 1;
+      ctx.player.attackAnimDur = 0.22;
+      ctx.player.attackAnimTimer = 0.22;
+      ctx.player.attackAnimDir = dir;
+      if (!(ctx.input.joy.active || ctx.input.keys.size > 0)) ctx.player.facing = ctx.input.getAimDirection();
+      ctx.player.root.rotation.y = ctx.player.facing;
+      const col = ctx.player.comboStep === 3 ? 0xffd98a : 0xff6b7a;
+      ctx.vfx.spawnSlashArc(ctx.player.root.position, ctx.player.facing, ctx.player.comboStep === 3 ? 4.9 : 4.25, Math.PI * 0.96, col, 0.12, 0.24, dir);
+      ctx.sfx.swing(ctx.player.comboStep === 3 ? 0.78 : 1.02 + ctx.player.comboStep * 0.06);
+      if (performMeleeCone(targets, 5.0, dmg, { mpGain: ctx.classConfig.normalHitMpGain, partBreakMult: 1.15 }) && ctx.player.comboStep === 3) {
+        ctx.shakeMag = Math.max(ctx.shakeMag, 0.36);
+      }
+    } else if (t === 'iaijutsu') {
+      startDashAction(ctx.input.getAimDirection(), { dist: 9.2, dmg: 460, breakMult: 1.45, color: 0xff8070, dur: 0.20, invuln: 0.36, shockColor: 0xffc864 });
+    } else if (t === 'sakura_flurry') {
+      ctx.player.actionState = 'spin';
+      ctx.player.actionTimer = 0.58;
+      ctx.player.actionDuration = 0.58;
+      ctx.player.spinTicksDone = 0;
+      ctx.player.spinTicksTotal = 4;
+      ctx.player.spinTickDmg = 155;
+      ctx.player.spinRadius = 5.1;
+      ctx.player.spinBreakMult = 1.15;
+      ctx.sfx.whirlwind();
+      ctx.vfx.spawnSakuraFlurryVFX();
+    } else if (t === 'moon_cleave') {
+      const { tx, tz } = pickRangedTarget(targets);
+      ctx.player.facing = Math.atan2(tx - ctx.player.root.position.x, tz - ctx.player.root.position.z);
+      ctx.player.root.rotation.y = ctx.player.facing;
+      ctx.player.actionState = 'cast';
+      ctx.player.actionTimer = ctx.player.actionDuration = 0.34;
+      ctx.vfx.spawnMoonCleave(tx, tz, ctx.player.facing);
+      ctx.sfx.thunder();
+      ctx.shakeMag = Math.max(ctx.shakeMag, 0.8);
+      ctx.hitstopTimer = 0.055;
+      for (const tg of targets) {
+        if (Math.hypot(tg.x - tx, tg.z - tz) <= 5.6 + tg.radius) {
+          applyDamageToBossTarget(tg, 720, { isSkill: true, partBreakMult: 1.45 });
+        }
+      }
+    } else if (t === 'kunai_combo') {
+      ctx.player.comboStep = (ctx.player.comboStep % 3) + 1;
+      ctx.player.comboResetTimer = 1.1;
+      const dmg = [88, 96, 130][ctx.player.comboStep - 1];
+      const dir = ctx.player.comboStep === 2 ? -1 : 1;
+      ctx.player.attackAnimDur = 0.18;
+      ctx.player.attackAnimTimer = 0.18;
+      ctx.player.attackAnimDir = dir;
+      if (!(ctx.input.joy.active || ctx.input.keys.size > 0)) ctx.player.facing = ctx.input.getAimDirection();
+      ctx.player.root.rotation.y = ctx.player.facing;
+      const col = ctx.player.comboStep === 3 ? 0x72f6ff : 0x9e8cff;
+      ctx.vfx.spawnSlashArc(ctx.player.root.position, ctx.player.facing, ctx.player.comboStep === 3 ? 3.9 : 3.4, Math.PI * 0.86, col, 0.18, 0.18, dir);
+      ctx.sfx.swing(1.22 + ctx.player.comboStep * 0.1);
+      const hitMelee = performMeleeCone(targets, 4.2, dmg, { mpGain: ctx.classConfig.normalHitMpGain });
+      ctx.vfx.spawnKunaiBolt(ctx.player.root.position, ctx.player.facing, (tg) => {
+        applyDamageToBossTarget(tg, 72, { mpGain: hitMelee ? 0 : ctx.classConfig.normalHitMpGain });
+      });
+    } else if (t === 'shadow_blink') {
+      ctx.vfx.spawnShadowSmoke(ctx.player.root.position);
+      startDashAction(ctx.input.getAimDirection(), { dist: 8.8, dmg: 310, breakMult: 1.15, color: 0xb388ff, dur: 0.18, invuln: 0.38, shockColor: 0x9c72ff });
+    } else if (t === 'shuriken_nova') {
+      const aim = ctx.input.getAimDirection();
+      ctx.player.facing = aim;
+      ctx.player.root.rotation.y = aim;
+      ctx.player.actionState = 'cast';
+      ctx.player.actionTimer = ctx.player.actionDuration = 0.22;
+      ctx.sfx.swing(1.35);
+      ctx.vfx.spawnShurikenFan(ctx.player.root.position, aim, 7, (tg) => {
+        applyDamageToBossTarget(tg, 115, { isSkill: true, partBreakMult: 1.1 });
+      });
+    } else if (t === 'phantom_storm') {
+      const { tx, tz } = pickRangedTarget(targets);
+      ctx.player.facing = Math.atan2(tx - ctx.player.root.position.x, tz - ctx.player.root.position.z);
+      ctx.player.root.rotation.y = ctx.player.facing;
+      ctx.player.actionState = 'cast';
+      ctx.player.actionTimer = ctx.player.actionDuration = 0.3;
+      ctx.vfx.spawnPhantomStorm(tx, tz);
+      ctx.vfx.spawnShockwave(tx, tz, 0.8, 5.8, 0xb388ff, 0.44);
+      ctx.vfx.spawnParticles(new THREE.Vector3(tx, 1.0, tz), 22, 0xc47cff, { speed: 10, upSpeed: 9, life: 0.52, shard: true, scale: 1.05, emissive: true });
+      ctx.sfx.thunder();
+      ctx.shakeMag = Math.max(ctx.shakeMag, 0.72);
+      ctx.hitstopTimer = 0.04;
+      for (const tg of targets) {
+        if (Math.hypot(tg.x - tx, tg.z - tz) <= 5.6 + tg.radius) {
+          applyDamageToBossTarget(tg, 620, { isSkill: true, partBreakMult: 1.25 });
+        }
+      }
+      setTimeout(() => {
+        if (ctx.gameState !== 'playing' || ctx.boss.hp <= 0) return;
+        for (const tg of getBossHitTargets()) {
+          if (Math.hypot(tg.x - tx, tg.z - tz) <= 5.6 + tg.radius) {
+            applyDamageToBossTarget(tg, 160, { isSkill: true, partBreakMult: 1.15 });
+          }
+        }
+      }, 180);
     }
   }
 
@@ -273,12 +349,8 @@ export function createCombatSystem(ctx) {
     ctx.player.dodgeCd = ctx.classConfig.dodgeCd;
     ctx.hud.flashBtn(ctx.hud.ui.dodgeBtn);
 
-    // dodge along input direction or current facing
     const inputVec = ctx.input.getMoveInputVector();
-    let ang = ctx.player.facing;
-    if (inputVec.lengthSq() > 0.04) {
-      ang = Math.atan2(inputVec.x, inputVec.y);
-    }
+    const ang = inputVec.lengthSq() > 0.04 ? Math.atan2(inputVec.x, inputVec.y) : ctx.player.facing;
     ctx.player.facing = ang;
     ctx.player.root.rotation.y = ang;
     ctx.player.actionState = 'dodge';
@@ -288,7 +360,13 @@ export function createCombatSystem(ctx) {
     ctx.player.dashDir.set(Math.sin(ang), 0, Math.cos(ang));
     ctx.player.moveTarget = null;
     ctx.sfx.dash();
-    ctx.vfx.spawnParticles(ctx.player.root.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 10, 0xf2f8ff, { speed: 5, upSpeed: 2.2, life: 0.34, scale: 0.9 });
+    if (ctx.classConfig.id === 'ninja') {
+      ctx.vfx.spawnShadowSmoke(ctx.player.root.position);
+    } else if (ctx.classConfig.id === 'samurai') {
+      ctx.vfx.spawnParticles(ctx.player.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)), 12, 0xffa6c4, { speed: 5.5, upSpeed: 2.8, life: 0.42, scale: 0.9 });
+    } else {
+      ctx.vfx.spawnParticles(ctx.player.root.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 10, 0xf2f8ff, { speed: 5, upSpeed: 2.2, life: 0.34, scale: 0.9 });
+    }
   }
 
   function damagePlayer(amount) {
@@ -301,21 +379,16 @@ export function createCombatSystem(ctx) {
     ctx.hud.spawnDamageNumber(ctx.player.root.position.clone().add(new THREE.Vector3(0, 2.2, 0)), `-${amount}`, 'player-hit');
     ctx.sfx.playerHurt();
     ctx.shakeMag = Math.max(ctx.shakeMag, 0.65);
-
-    if (ctx.player.hp <= 0) {
-      triggerDefeat();
-    }
+    if (ctx.player.hp <= 0) triggerDefeat();
   }
 
-  // =========================================================================
-  // START, VICTORY & DEFEAT
-  // =========================================================================
   function resetEntities() {
     ctx.player.root.position.set(0, 0, 7.5);
     ctx.player.facing = Math.PI;
     ctx.player.root.rotation.y = Math.PI;
     ctx.player.hp = ctx.classConfig.maxHp;
     ctx.player.mp = ctx.classConfig.maxMp;
+    ctx.player.speed = ctx.classConfig.moveSpeed;
     ctx.player.invulnTimer = 0;
     ctx.player.hurtFlash = 0;
     ctx.player.actionState = 'idle';
@@ -356,15 +429,31 @@ export function createCombatSystem(ctx) {
 
     ctx.vfx.clearBossTelegraphs();
     ctx.vfx.clearCrackDecals();
-
     ctx.hud.clearFloatingNums();
-
-
     ctx.battleTime = 0;
     ctx.totalDamageDealt = 0;
     ctx.shakeMag = 0;
     ctx.hitstopTimer = 0;
     ctx.hud.updateHUD();
+  }
+
+  function selectClass(classId) {
+    const nextClass = getClassById(classId);
+    ctx.classConfig = nextClass;
+    saveProgress({ selectedClass: nextClass.id });
+    disposePlayer(ctx.scene, ctx.player);
+    ctx.player = createPlayer(ctx, nextClass);
+    ctx.hud.applyClassUI(nextClass);
+    ctx.hud.updateHUD();
+  }
+
+  function openClassSelect() {
+    ctx.gameState = 'title';
+    ctx.hud.ui.resultOverlay.classList.add('hidden');
+    ctx.hud.ui.hud.classList.add('hidden');
+    ctx.hud.ui.startOverlay.classList.remove('hidden');
+    resetEntities();
+    ctx.env.setBarrierState('title');
   }
 
   function startBattle() {
@@ -379,9 +468,7 @@ export function createCombatSystem(ctx) {
   }
 
   function formatTime(sec) {
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   }
 
   function triggerVictory() {
@@ -429,6 +516,8 @@ export function createCombatSystem(ctx) {
     triggerDodge,
     damagePlayer,
     resetEntities,
+    selectClass,
+    openClassSelect,
     startBattle,
     formatTime,
     triggerVictory,

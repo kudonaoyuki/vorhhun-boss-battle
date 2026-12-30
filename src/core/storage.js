@@ -23,6 +23,11 @@ function normalizeQuality(q) {
   return 'hd';
 }
 
+function normalizeClassId(id) {
+  if (id === 'knight' || id === 'samurai' || id === 'ninja') return id;
+  return 'knight';
+}
+
 export function loadSave() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -34,13 +39,15 @@ export function loadSave() {
       ...(parsed.settings || {}),
     };
     settings.quality = normalizeQuality(settings.quality);
+    const progress = {
+      ...DEFAULT_SAVE.progress,
+      ...(parsed.progress || {}),
+    };
+    progress.selectedClass = normalizeClassId(progress.selectedClass);
     return {
       version: 1,
       settings,
-      progress: {
-        ...DEFAULT_SAVE.progress,
-        ...(parsed.progress || {}),
-      },
+      progress,
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);
@@ -52,6 +59,18 @@ export function saveSettings(partial) {
     const current = loadSave();
     current.settings = { ...current.settings, ...partial };
     current.settings.quality = normalizeQuality(current.settings.quality);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    return current;
+  } catch {
+    return loadSave();
+  }
+}
+
+export function saveProgress(partial) {
+  try {
+    const current = loadSave();
+    current.progress = { ...current.progress, ...partial };
+    current.progress.selectedClass = normalizeClassId(current.progress.selectedClass);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
     return current;
   } catch {

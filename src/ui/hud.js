@@ -34,6 +34,11 @@ export function createHudController(ctx) {
   // =========================================================================
   const ui = {
     hud: document.getElementById('hud'),
+    portraitImg: document.getElementById('player-portrait-img'),
+    classNameEl: document.getElementById('player-class-name'),
+    classLvEl: document.getElementById('player-class-lv'),
+    helpSkillList: document.getElementById('help-skill-list'),
+    classCards: Array.from(document.querySelectorAll('.class-card')),
     hpFill: document.getElementById('hp-fill'),
     hpLag: document.getElementById('hp-lag'),
     hpText: document.getElementById('hp-text'),
@@ -84,6 +89,56 @@ export function createHudController(ctx) {
     bannerTimer = duration;
   }
 
+  function applyClassUI(classConfig) {
+    if (!classConfig) return;
+    document.documentElement.style.setProperty('--class-accent', classConfig.accentHex || '#6be4ff');
+    document.querySelectorAll('.player-portrait[data-class]').forEach((img) => {
+      img.classList.toggle('active', img.dataset.class === classConfig.id);
+    });
+    if (ui.classNameEl) ui.classNameEl.textContent = classConfig.name;
+    if (ui.classLvEl) ui.classLvEl.textContent = `LV.${classConfig.level ?? 24}`;
+
+    for (let i = 0; i < 4; i++) {
+      const btn = ui.skillBtns[i];
+      const spec = classConfig.skills[i];
+      if (!btn || !spec) continue;
+      btn.setAttribute('aria-label', spec.name);
+      btn.querySelectorAll('.skill-icon[data-class]').forEach((img) => {
+        img.classList.toggle('active', img.dataset.class === classConfig.id);
+      });
+      const nameEl = btn.querySelector('.skill-name');
+      const mpEl = btn.querySelector('.skill-mp');
+      if (nameEl) nameEl.textContent = spec.name;
+      if (mpEl) {
+        mpEl.textContent = spec.mp > 0 ? String(spec.mp) : '';
+        mpEl.classList.toggle('empty', !(spec.mp > 0));
+      }
+    }
+
+    if (ui.dodgeBtn) {
+      const dName = classConfig.dodgeName || '回避';
+      ui.dodgeBtn.setAttribute('aria-label', dName);
+      const dLabel = ui.dodgeBtn.querySelector('.skill-name');
+      if (dLabel) dLabel.textContent = dName;
+    }
+
+    if (ui.helpSkillList) {
+      const items = [
+        '<li>移動: <strong>WASD / 矢印</strong>、右クリック、地面タップ、左下スティック</li>',
+        ...classConfig.skills.map((s, idx) => `<li>${s.name}: <strong>${idx === 0 ? '左クリック / 1' : s.key}</strong>（${s.desc || ''}）</li>`),
+        `<li>${classConfig.dodgeName || '回避'}: <strong>Space</strong>（素早い無敵ステップ）</li>`,
+        '<li>地面に落ちている<strong>右手/左手</strong>を集中攻撃すると部位破壊＆大ダウン！</li>',
+      ];
+      ui.helpSkillList.innerHTML = items.join('');
+    }
+
+    ui.classCards.forEach((card) => {
+      const active = card.dataset.class === classConfig.id;
+      card.classList.toggle('selected', active);
+      card.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
   function updateHUD() {
     const hpPct = Math.max(0, (ctx.player.hp / ctx.classConfig.maxHp) * 100);
     ui.hpFill.style.width = hpPct + '%';
@@ -122,7 +177,7 @@ export function createHudController(ctx) {
       if (cd > 0.01) {
         btn.classList.add('on-cd');
         overlay.style.height = Math.min(100, (cd / maxCd) * 100) + '%';
-        text.textContent = cd >= 1 ? cd.toFixed(1) : cd.toFixed(1);
+        text.textContent = cd.toFixed(1);
       } else {
         btn.classList.remove('on-cd');
         overlay.style.height = '0%';
@@ -158,30 +213,28 @@ export function createHudController(ctx) {
 
   function updateFloatingNums(dt) {
     const camera = ctx.camera;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    for (let i = floatingNums.length - 1; i >= 0; i--) {
+      const n = floatingNums[i];
+      n.life -= dt;
+      n.pos.y += n.vy * dt;
+      n.pos.x += n.vx * dt;
+      n.vy *= 0.92;
 
-      // Update floating damage numbers
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      for (let i = floatingNums.length - 1; i >= 0; i--) {
-        const n = floatingNums[i];
-        n.life -= dt;
-        n.pos.y += n.vy * dt;
-        n.pos.x += n.vx * dt;
-        n.vy *= 0.92;
+      projVec.copy(n.pos).project(camera);
+      const sx2 = (projVec.x * 0.5 + 0.5) * vw;
+      const sy2 = (-projVec.y * 0.5 + 0.5) * vh;
+      const t = 1 - Math.max(0, n.life / n.maxLife);
+      const pop = t < 0.14 ? 0.65 + (t / 0.14) * 0.65 : 1.3 - (t - 0.14) * 0.35;
+      n.el.style.transform = `translate(${sx2.toFixed(1)}px, ${sy2.toFixed(1)}px) translate(-50%, -50%) scale(${pop.toFixed(2)})`;
+      n.el.style.opacity = t > 0.6 ? String(Math.max(0, (1 - t) / 0.4)) : '1';
 
-        projVec.copy(n.pos).project(camera);
-        const sx2 = (projVec.x * 0.5 + 0.5) * vw;
-        const sy2 = (-projVec.y * 0.5 + 0.5) * vh;
-        const t = 1 - Math.max(0, n.life / n.maxLife);
-        const pop = t < 0.14 ? 0.65 + (t / 0.14) * 0.65 : 1.3 - (t - 0.14) * 0.35;
-        n.el.style.transform = `translate(${sx2.toFixed(1)}px, ${sy2.toFixed(1)}px) translate(-50%, -50%) scale(${pop.toFixed(2)})`;
-        n.el.style.opacity = t > 0.6 ? String(Math.max(0, (1 - t) / 0.4)) : '1';
-
-        if (n.life <= 0) {
-          n.el.remove();
-          floatingNums.splice(i, 1);
-        }
+      if (n.life <= 0) {
+        n.el.remove();
+        floatingNums.splice(i, 1);
       }
+    }
   }
 
   function clearFloatingNums() {
@@ -219,6 +272,13 @@ export function createHudController(ctx) {
       ui.helpPopover.classList.toggle('open');
     });
 
+    ui.classCards.forEach((card) => {
+      card.addEventListener('click', () => {
+        ctx.sfx.init();
+        ctx.combat.selectClass(card.dataset.class);
+      });
+    });
+
     document.getElementById('btn-start').addEventListener('click', () => {
       ctx.sfx.init();
       ctx.combat.startBattle();
@@ -227,11 +287,19 @@ export function createHudController(ctx) {
       ctx.sfx.init();
       ctx.combat.startBattle();
     });
+    const changeClassBtn = document.getElementById('btn-change-class');
+    if (changeClassBtn) {
+      changeClassBtn.addEventListener('click', () => {
+        ctx.sfx.init();
+        ctx.combat.openClassSelect();
+      });
+    }
   }
 
   return {
     ui,
     showBanner,
+    applyClassUI,
     updateBanner,
     updateHUD,
     flashBtn,

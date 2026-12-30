@@ -27,12 +27,14 @@
     <!-- Top-Left Player Status -->
     <section id="player-hud" class="panel-ornate" aria-label="プレイヤーステータス">
       <div class="player-crest" aria-hidden="true">
-        <img src="./assets/ui/knight_portrait.jpg" alt="" class="player-portrait" draggable="false">
+        <img src="./assets/ui/knight_portrait.jpg" alt="" class="player-portrait active" data-class="knight" draggable="false">
+        <img src="./assets/ui/samurai_portrait.jpg" alt="" class="player-portrait" data-class="samurai" draggable="false">
+        <img src="./assets/ui/ninja_portrait.jpg" alt="" class="player-portrait" data-class="ninja" draggable="false">
       </div>
       <div class="player-bars">
         <div class="player-label-row">
-          <span>KNIGHT</span>
-          <span>LV.24</span>
+          <span id="player-class-name">KNIGHT</span>
+          <span id="player-class-lv">LV.24</span>
         </div>
         <div class="bar-track" aria-label="HP">
           <div id="hp-lag" class="bar-lag"></div>
@@ -91,7 +93,7 @@
       </div>
       <div id="help-popover" class="panel-ornate">
         <strong>操作ガイド</strong>
-        <ul>
+        <ul id="help-skill-list">
           <li>移動: <strong>WASD / 矢印</strong>、右クリック、地面タップ、左下スティック</li>
           <li>通常攻撃: <strong>左クリック</strong> / <strong>1</strong>（MP回復）</li>
           <li>ダッシュ斬り: <strong>2</strong>（無敵突進）</li>
@@ -120,13 +122,11 @@
     <div id="skill-bar" class="panel-ornate" aria-label="スキルバー">
       <button id="skill-0" class="skill-btn" type="button" data-skill="0" aria-label="通常攻撃">
         <span class="skill-key">1</span>
-        <svg viewBox="0 0 40 40">
-          <path d="M9 31 L14 26 L30 9 L33 7 L31 10 L14 27 Z" fill="#f3f8fc" stroke="#1e1510" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M12 22 L19 29" stroke="#f2cf7e" stroke-width="3.5" stroke-linecap="round"/>
-          <path d="M7 33 L13 27" stroke="#8a5024" stroke-width="3.2" stroke-linecap="round"/>
-          <path d="M16 7 A18 18 0 0 1 34 25" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/>
-        </svg>
-        <span class="skill-name">通常斬撃</span>
+        <span class="skill-mp empty"></span>
+        <img class="skill-icon active" data-class="knight" src="./assets/ui/icons/knight_slash.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="samurai" src="./assets/ui/icons/samurai_slash.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="ninja" src="./assets/ui/icons/ninja_kunai.jpg" alt="" draggable="false">
+        <span class="skill-name">通常攻撃</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
       </button>
@@ -134,12 +134,10 @@
       <button id="skill-1" class="skill-btn" type="button" data-skill="1" aria-label="ダッシュ斬り">
         <span class="skill-key">2</span>
         <span class="skill-mp">18</span>
-        <svg viewBox="0 0 40 40">
-          <path d="M4 22 L24 14 M8 28 L20 23 M6 15 L17 11" stroke="#86ebff" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M13 29 L33 10 L35 12 L16 32 Z" fill="#eefaff" stroke="#1a120d" stroke-width="1.8"/>
-          <path d="M18 12 Q28 8 36 18 Q28 24 20 28" fill="none" stroke="#ffe17d" stroke-width="2.5" stroke-linecap="round"/>
-        </svg>
-        <span class="skill-name">ダッシュ斬</span>
+        <img class="skill-icon active" data-class="knight" src="./assets/ui/icons/knight_dash.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="samurai" src="./assets/ui/icons/samurai_iaijutsu.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="ninja" src="./assets/ui/icons/ninja_blink.jpg" alt="" draggable="false">
+        <span class="skill-name">ダッシュ斬り</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
       </button>
@@ -147,12 +145,9 @@
       <button id="skill-2" class="skill-btn" type="button" data-skill="2" aria-label="回転斬り">
         <span class="skill-key">3</span>
         <span class="skill-mp">25</span>
-        <svg viewBox="0 0 40 40">
-          <path d="M20 7 A13 13 0 1 1 8 22" fill="none" stroke="#ffdf70" stroke-width="4" stroke-linecap="round"/>
-          <path d="M20 12 A8 8 0 1 0 28 22" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
-          <polygon points="10,16 5,25 14,24" fill="#ffdf70" stroke="#24150a" stroke-width="1.2"/>
-          <circle cx="20" cy="20" r="3.5" fill="#d92638" stroke="#fff3d1" stroke-width="1.5"/>
-        </svg>
+        <img class="skill-icon active" data-class="knight" src="./assets/ui/icons/knight_whirlwind.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="samurai" src="./assets/ui/icons/samurai_sakura.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="ninja" src="./assets/ui/icons/ninja_shuriken.jpg" alt="" draggable="false">
         <span class="skill-name">回転斬り</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
@@ -161,11 +156,9 @@
       <button id="skill-3" class="skill-btn" type="button" data-skill="3" aria-label="雷撃">
         <span class="skill-key">4</span>
         <span class="skill-mp">35</span>
-        <svg viewBox="0 0 40 40">
-          <ellipse cx="20" cy="31" rx="13" ry="4.5" fill="none" stroke="#6ee6ff" stroke-width="2" opacity="0.8"/>
-          <polygon points="23,3 11,21 19,21 15,35 30,16 21,16" fill="#fff07a" stroke="#1f1408" stroke-width="1.8" stroke-linejoin="round"/>
-          <polygon points="22,6 14,19 20,19 18,29 27,17 20,17" fill="#ffffff" opacity="0.75"/>
-        </svg>
+        <img class="skill-icon active" data-class="knight" src="./assets/ui/icons/knight_thunder.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="samurai" src="./assets/ui/icons/samurai_moon.jpg" alt="" draggable="false">
+        <img class="skill-icon" data-class="ninja" src="./assets/ui/icons/ninja_phantom.jpg" alt="" draggable="false">
         <span class="skill-name">雷撃</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
@@ -173,11 +166,7 @@
 
       <button id="skill-dodge" class="skill-btn dodge-btn" type="button" data-skill="dodge" aria-label="回避">
         <span class="skill-key">SP</span>
-        <svg viewBox="0 0 40 40">
-          <path d="M9 28 Q17 18 29 10" fill="none" stroke="#a6e8ff" stroke-width="3" stroke-linecap="round"/>
-          <path d="M7 20 Q16 14 27 8 M15 31 Q23 24 33 17" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
-          <polygon points="31,7 22,9 28,16" fill="#e6f8ff"/>
-        </svg>
+        <img class="skill-icon" src="./assets/ui/icons/dodge_step.jpg" alt="" draggable="false">
         <span class="skill-name">回避</span>
         <div class="skill-cd-overlay"></div>
         <div class="skill-cd-text"></div>
@@ -191,20 +180,41 @@
       <div class="title-kicker">RUNE HUNTERS</div>
       <h1>VORHHUN</h1>
       <div class="title-sub">天空石舞台の決戦 — 巨大岩の巨人</div>
+
+      <div id="class-selector" role="radiogroup" aria-label="クラス選択">
+        <button class="class-card selected" type="button" data-class="knight" aria-pressed="true">
+          <img class="class-card-portrait" src="./assets/ui/knight_portrait.jpg" alt="" draggable="false">
+          <div class="class-card-info">
+            <div class="class-card-title">騎士 <span>KNIGHT</span></div>
+            <div class="class-card-sub">攻守万能の王道剣士</div>
+          </div>
+        </button>
+        <button class="class-card" type="button" data-class="samurai" aria-pressed="false">
+          <img class="class-card-portrait" src="./assets/ui/samurai_portrait.jpg" alt="" draggable="false">
+          <div class="class-card-info">
+            <div class="class-card-title">侍 <span>SAMURAI</span></div>
+            <div class="class-card-sub">高火力＆部位破壊の抜刀</div>
+          </div>
+        </button>
+        <button class="class-card" type="button" data-class="ninja" aria-pressed="false">
+          <img class="class-card-portrait" src="./assets/ui/ninja_portrait.jpg" alt="" draggable="false">
+          <div class="class-card-info">
+            <div class="class-card-title">忍者 <span>NINJA</span></div>
+            <div class="class-card-sub">超機動＆手裏剣の忍び</div>
+          </div>
+        </button>
+      </div>
+
       <div class="controls-grid">
         <div class="controls-box">
           <h2>PC 操作</h2>
-          <kbd>WASD</kbd> 移動 / 右クリック移動<br>
-          <kbd>LMB</kbd> <kbd>1</kbd> 通常攻撃<br>
-          <kbd>2</kbd> ダッシュ斬り / <kbd>3</kbd> 回転斬り<br>
-          <kbd>4</kbd> 雷撃 / <kbd>Space</kbd> 回避
+          <kbd>WASD</kbd> 移動 / 右クリック移動 / <kbd>LMB</kbd> <kbd>1</kbd> 攻撃<br>
+          <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> スキル / <kbd>Space</kbd> 回避
         </div>
         <div class="controls-box">
           <h2>スマホ / タッチ操作</h2>
-          左下スティックで移動<br>
-          地面タップでその場所へ移動<br>
-          右下ボタンで攻撃・スキル・回避<br>
-          赤い予兆円から素早く脱出しよう！
+          左下スティック・地面タップで移動<br>
+          右下ボタンで攻撃・スキル・回避
         </div>
       </div>
       <button id="btn-start" class="primary-cta" type="button">戦闘開始</button>
@@ -231,7 +241,10 @@
           <div id="stat-dmg" class="stat-val">0</div>
         </div>
       </div>
-      <button id="btn-retry" class="primary-cta" type="button">もう一度挑む</button>
+      <div class="result-actions">
+        <button id="btn-retry" class="primary-cta" type="button">もう一度挑む</button>
+        <button id="btn-change-class" class="secondary-cta" type="button">クラス変更</button>
+      </div>
     </div>
   </div>
 
