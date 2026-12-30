@@ -60,7 +60,7 @@ export function createCombatSystem(ctx) {
     const hitPos = new THREE.Vector3(target.x, target.y + 0.9, target.z);
     const kind = isCrit ? 'crit' : (isSkill ? 'skill' : 'normal');
     ctx.hud.spawnDamageNumber(hitPos, dmg.toLocaleString(), kind, tag);
-    ctx.vfx.spawnParticles(hitPos, isCrit ? 14 : 8, isCrit ? 0xffd24d : 0xffffff, { speed: 7, upSpeed: 5, life: 0.42, shard: true, scale: 0.85 });
+    ctx.vfx.spawnParticles(hitPos, isCrit ? 14 : 8, isCrit ? 0xffd24d : 0xffffff, { speed: 7, upSpeed: 5, life: 0.42, shard: true, scale: 0.85, emissive: isCrit || isSkill });
     ctx.sfx.hit(isCrit);
 
     if (target.type === 'hand') {
@@ -103,9 +103,10 @@ export function createCombatSystem(ctx) {
     ctx.totalDamageDealt += ctx.bossConfig.partBreakBonusDmg;
 
     const p = hand.pos.clone().add(new THREE.Vector3(0, 1.5, 0));
-    ctx.vfx.spawnParticles(p, 26, 0x6bf0ff, { speed: 11, upSpeed: 9, life: 1.0, shard: true, scale: 1.35 });
+    ctx.vfx.spawnParticles(p, 26, 0x6bf0ff, { speed: 11, upSpeed: 9, life: 1.0, shard: true, scale: 1.35, emissive: true });
     ctx.vfx.spawnParticles(p, 16, 0xb8a384, { speed: 9, upSpeed: 7, life: 0.9, scale: 1.4 });
     ctx.vfx.spawnShockwave(hand.pos.x, hand.pos.z, 0.8, 6.5, 0x6bf0ff, 0.55);
+    ctx.vfx.spawnVictoryBurst(hand.pos.x, 1.8, hand.pos.z, false);
     ctx.hud.spawnDamageNumber(p.clone().add(new THREE.Vector3(0, 1.5, 0)), ctx.bossConfig.partBreakBonusDmg.toLocaleString(), 'crit', `${hand.label} BREAK!`);
 
     ctx.hud.showBanner(`部位破壊！ ${hand.label} BREAK!`, false, 2.8);
@@ -297,7 +298,7 @@ export function createCombatSystem(ctx) {
     ctx.player.hurtFlash = 0.35;
     ctx.hud.ui.vignette.style.opacity = '0.9';
     setTimeout(() => (ctx.hud.ui.vignette.style.opacity = '0'), 220);
-    ctx.hud.spawnDamageNumber(ctx.player.root.position.clone().add(new THREE.Vector3(0, 2.2, 0)), `-${amount}`, 'ctx.player-hit');
+    ctx.hud.spawnDamageNumber(ctx.player.root.position.clone().add(new THREE.Vector3(0, 2.2, 0)), `-${amount}`, 'player-hit');
     ctx.sfx.playerHurt();
     ctx.shakeMag = Math.max(ctx.shakeMag, 0.65);
 
@@ -388,6 +389,7 @@ export function createCombatSystem(ctx) {
     ctx.boss.state = 'dead';
     ctx.boss.deadDrop = 0;
     ctx.vfx.clearBossTelegraphs();
+    ctx.vfx.spawnVictoryBurst(0, 5.5, -12.0, true);
     ctx.env.setBarrierState('victory');
     ctx.sfx.victory();
     ctx.hud.showBanner('VORHHUN 討伐完了！', false, 3.0);

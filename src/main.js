@@ -59,9 +59,9 @@ ctx.input.bindEvents();
 ctx.hud.bindToolbarButtons();
 
 const clock = new THREE.Clock();
-const camTargetPos = new THREE.Vector3(0, 20.5, 25.5);
-const camTargetLook = new THREE.Vector3(0, 3.8, -5.2);
-const curLook = new THREE.Vector3(0, 3.8, -5.2);
+const camTargetPos = new THREE.Vector3(0, 23.0, 30.2);
+const camTargetLook = new THREE.Vector3(0, 4.8, -5.2);
+const curLook = new THREE.Vector3(0, 4.8, -5.2);
 
 function animate() {
   requestAnimationFrame(animate);
@@ -84,22 +84,25 @@ function animate() {
   ctx.vfx.update(dt);
   ctx.hud.updateBanner(dt);
 
-  // Quarter-view camera tracking + subtle title orbit (Vorhhun head clears boss HUD)
+  // Quarter-view camera tracking + subtle title orbit (Vorhhun head & shoulder trees clear boss HUD)
   if (ctx.gameState === 'title') {
-    camTargetPos.set(Math.sin(ctx.elapsed * 0.22) * 5.2, 20.2, 25.8 + Math.cos(ctx.elapsed * 0.22) * 1.4);
-    camTargetLook.set(0, 3.8, -6.0);
+    camTargetPos.set(Math.sin(ctx.elapsed * 0.22) * 5.2, 23.0, 30.2 + Math.cos(ctx.elapsed * 0.22) * 1.4);
+    camTargetLook.set(0, 4.8, -5.2);
   } else {
-    const isNarrow = window.innerWidth < 768;
-    camTargetPos.set(
-      ctx.player.root.position.x * 0.48,
-      isNarrow ? 23.8 : 22.0,
-      ctx.player.root.position.z * 0.48 + (isNarrow ? 28.8 : 25.5)
-    );
-    camTargetLook.set(
-      ctx.player.root.position.x * 0.35,
-      3.8,
-      ctx.player.root.position.z * 0.35 - (isNarrow ? 4.6 : 5.2)
-    );
+    const px = ctx.player.root.position.x;
+    const pz = ctx.player.root.position.z;
+    const isPortrait = window.innerWidth < 768 && window.innerHeight > window.innerWidth;
+    const isLandscapeMobile = window.innerWidth > window.innerHeight && window.innerHeight <= 520;
+    if (isPortrait) {
+      camTargetPos.set(px * 0.45, 26.0, pz * 0.42 + 32.0);
+      camTargetLook.set(px * 0.32, 4.6, pz * 0.30 - 4.8);
+    } else if (isLandscapeMobile) {
+      camTargetPos.set(px * 0.44, 25.0, pz * 0.42 + 30.5);
+      camTargetLook.set(px * 0.30, 5.2, pz * 0.30 - 5.2);
+    } else {
+      camTargetPos.set(px * 0.44, 25.0, pz * 0.42 + 30.5);
+      camTargetLook.set(px * 0.30, 5.2, pz * 0.30 - 5.2);
+    }
   }
   ctx.camera.position.lerp(camTargetPos, Math.min(1, dt * 5.5));
   curLook.lerp(camTargetLook, Math.min(1, dt * 6.5));

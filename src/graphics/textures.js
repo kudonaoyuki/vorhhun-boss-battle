@@ -26,6 +26,7 @@ export function createWorldTextures(THREE, renderer) {
   const altarTex = loadPaintedTex('./assets/textures/altar_top.jpg', 1, 1);
   const meadowTex = loadPaintedTex('./assets/textures/meadow_tile.jpg', 14, 14);
   const mossyRockTex = loadPaintedTex('./assets/textures/mossy_rock.jpg', 2, 2);
+  const lavaCrackTex = loadPaintedTex('./assets/textures/lava_crack.png', 1, 1);
 
   function createCrystalTexture() {
     const c = document.createElement('canvas');
@@ -137,6 +138,7 @@ export function createWorldTextures(THREE, renderer) {
     altarTex,
     meadowTex,
     mossyRockTex,
+    lavaCrackTex,
     cliffTex: mossyRockTex,
     crystalTex,
     grassTuftTex,

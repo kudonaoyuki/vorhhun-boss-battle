@@ -13,15 +13,22 @@ export function createRenderPipeline(THREE, container, initialQuality = 'hd') {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.style.imageRendering = preset.mode === 'pixel' ? 'pixelated' : 'auto';
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xb9d6c8, 46, 126);
 
-  const initialFov = window.innerWidth < 768 ? 40 : 38;
+  function computeCameraFov(w, h) {
+    if (w < 768 && h > w) return 44; // Portrait mobile
+    if (w > h && h <= 520) return 42; // Landscape mobile
+    return 40; // PC / tablet landscape
+  }
+
+  const initialFov = computeCameraFov(window.innerWidth, window.innerHeight);
   const camera = new THREE.PerspectiveCamera(initialFov, window.innerWidth / window.innerHeight, 0.5, 320);
-  camera.position.set(0, 17.5, 22.8);
-  camera.lookAt(0, 1.8, -4.0);
+  camera.position.set(0, 23.0, 30.2);
+  camera.lookAt(0, 4.8, -5.2);
 
   // =========================================================================
   // RENDER TARGETS (Beauty + Outline + Half-res Bloom + sRGB FXAA)
@@ -463,7 +470,7 @@ export function createRenderPipeline(THREE, container, initialQuality = 'hd') {
     lights: { skyMat, sunLight, hemiLight, ambientLight },
     render: renderFrame,
     resize() {
-      camera.fov = window.innerWidth < 768 ? 40 : 38;
+      camera.fov = computeCameraFov(window.innerWidth, window.innerHeight);
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -474,6 +481,7 @@ export function createRenderPipeline(THREE, container, initialQuality = 'hd') {
       preset = QUALITY_PRESETS[nextQuality] || QUALITY_PRESETS.hd;
       quality = preset.key;
       const isPixel = preset.mode === 'pixel';
+      renderer.domElement.style.imageRendering = isPixel ? 'pixelated' : 'auto';
       pixelCompositeMat.uniforms.uPixelMode.value = isPixel ? 1.0 : 0.0;
       pixelCompositeMat.uniforms.uOutlineAlpha.value = isPixel ? 0.80 : 0.72;
       pixelCompositeMat.uniforms.uBloomStrength.value = preset.bloom ? 0.68 : 0.0;

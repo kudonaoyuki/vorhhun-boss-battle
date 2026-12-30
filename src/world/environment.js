@@ -295,58 +295,69 @@ export function buildEnvironment(ctx, biomeConfig) {
     envGroup.add(m);
   });
 
-  // Blooming pink cherry blossom trees (桜)
+  function sculptFoliageGeo(radius, seed) {
+    const geo = new THREE.IcosahedronGeometry(radius, 1);
+    const pos = geo.attributes.position;
+    const dispMap = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
+      let d = dispMap.get(key);
+      if (d === undefined) {
+        d = (Math.sin(x * 2.5 + seed) * Math.cos(y * 2.9 - seed * 0.6) * Math.sin(z * 2.3 + seed)) * radius * 0.18;
+        dispMap.set(key, d);
+      }
+      const len = Math.hypot(x, y, z) || 1;
+      pos.setXYZ(i, x + (x / len) * d, y + (y / len) * d, z + (z / len) * d);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Blooming pink cherry blossom trees (桜) — branching limb + 4 organic layered blossom clouds
   const sakuraPts = pickTreePositions(maxCounts.sakuras, 20.5, 44.0);
-  const sakuraTrunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.28, 0.48, 2.8, 7),
-    createToonMaterial(THREE, { color: 0x553b31 }),
-    sakuraPts.length
-  );
-  const sakuraCrown1 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.15, 1), createToonMaterial(THREE, { color: 0xf6a4c4 }), sakuraPts.length);
-  const sakuraCrown2 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.55, 1), createToonMaterial(THREE, { color: 0xffd2e4 }), sakuraPts.length);
+  const sakuraTrunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.48, 2.8, 7), createToonMaterial(THREE, { color: 0x553b31 }), sakuraPts.length);
+  const sakuraBranchInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.24, 1.9, 6), createToonMaterial(THREE, { color: 0x553b31 }), sakuraPts.length);
+  const sakuraCrown1 = new THREE.InstancedMesh(sculptFoliageGeo(1.75, 11), createToonMaterial(THREE, { color: 0xf290b6 }), sakuraPts.length);
+  const sakuraCrown2 = new THREE.InstancedMesh(sculptFoliageGeo(1.48, 23), createToonMaterial(THREE, { color: 0xf9b4cf }), sakuraPts.length);
+  const sakuraCrown3 = new THREE.InstancedMesh(sculptFoliageGeo(1.26, 37), createToonMaterial(THREE, { color: 0xffdbe9 }), sakuraPts.length);
+  const sakuraCrown4 = new THREE.InstancedMesh(sculptFoliageGeo(1.32, 53), createToonMaterial(THREE, { color: 0xf49ec0 }), sakuraPts.length);
   sakuraPts.forEach((p, i) => {
-    dummy.rotation.set(0, p.rot, 0.08);
-    dummy.scale.setScalar(p.s);
-    dummy.position.set(p.x, 1.2 * p.s - 0.15, p.z);
-    dummy.updateMatrix();
-    sakuraTrunkInst.setMatrixAt(i, dummy.matrix);
+    const c = Math.cos(p.rot), sn = Math.sin(p.rot);
+    const off = (lx, ly, lz) => [p.x + (lx * c - lz * sn) * p.s, ly * p.s, p.z + (lx * sn + lz * c) * p.s];
+    dummy.rotation.set(0, p.rot, 0.09); dummy.scale.setScalar(p.s); dummy.position.set(p.x, 1.2 * p.s - 0.15, p.z); dummy.updateMatrix(); sakuraTrunkInst.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(0.15, p.rot, -0.78); dummy.scale.setScalar(p.s); dummy.position.set(...off(0.85, 2.35, 0.15)); dummy.updateMatrix(); sakuraBranchInst.setMatrixAt(i, dummy.matrix);
     dummy.rotation.set(0, p.rot, 0);
-    dummy.scale.set(p.s * 1.15, p.s * 0.78, p.s * 1.05);
-    dummy.position.set(p.x, 3.2 * p.s, p.z);
-    dummy.updateMatrix();
-    sakuraCrown1.setMatrixAt(i, dummy.matrix);
-    dummy.scale.set(p.s * 1.0, p.s * 0.72, p.s * 0.95);
-    dummy.position.set(p.x + 1.0 * p.s, 3.7 * p.s, p.z - 0.5 * p.s);
-    dummy.updateMatrix();
-    sakuraCrown2.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.18, p.s * 0.66, p.s * 1.05); dummy.position.set(...off(-0.2, 3.05, 0.0)); dummy.updateMatrix(); sakuraCrown1.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.12, p.s * 0.62, p.s * 0.96); dummy.position.set(...off(1.25, 3.2, 0.2)); dummy.updateMatrix(); sakuraCrown2.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.05, p.s * 0.58, p.s * 0.98); dummy.position.set(...off(0.25, 3.85, -0.35)); dummy.updateMatrix(); sakuraCrown3.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.0, p.s * 0.56, p.s * 0.95); dummy.position.set(...off(-1.05, 2.85, 0.55)); dummy.updateMatrix(); sakuraCrown4.setMatrixAt(i, dummy.matrix);
   });
-  [sakuraTrunkInst, sakuraCrown1, sakuraCrown2].forEach((m) => {
+  [sakuraTrunkInst, sakuraBranchInst, sakuraCrown1, sakuraCrown2, sakuraCrown3, sakuraCrown4].forEach((m) => {
     m.instanceMatrix.needsUpdate = true;
     m.castShadow = true;
     envGroup.add(m);
   });
 
-  // Crimson autumn maple trees (紅葉)
+  // Crimson autumn maple trees (紅葉) — branching limb + 3 organic layered crimson/vermilion/amber clouds
   const maplePts = pickTreePositions(maxCounts.maples, 21.5, 45.0);
-  const mapleTrunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.24, 0.4, 2.5, 6),
-    createToonMaterial(THREE, { color: 0x4e3528 }),
-    maplePts.length
-  );
-  const mapleCrown = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.0, 1), createToonMaterial(THREE, { color: 0xd94832 }), maplePts.length);
+  const mapleTrunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.4, 2.5, 6), createToonMaterial(THREE, { color: 0x4e3528 }), maplePts.length);
+  const mapleBranchInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.2, 1.55, 5), createToonMaterial(THREE, { color: 0x4e3528 }), maplePts.length);
+  const mapleCrown1 = new THREE.InstancedMesh(sculptFoliageGeo(1.6, 67), createToonMaterial(THREE, { color: 0xc83726 }), maplePts.length);
+  const mapleCrown2 = new THREE.InstancedMesh(sculptFoliageGeo(1.32, 79), createToonMaterial(THREE, { color: 0xe3552d }), maplePts.length);
+  const mapleCrown3 = new THREE.InstancedMesh(sculptFoliageGeo(1.12, 97), createToonMaterial(THREE, { color: 0xf28538 }), maplePts.length);
   maplePts.forEach((p, i) => {
-    dummy.rotation.set(0, p.rot, -0.06);
-    dummy.scale.setScalar(p.s);
-    dummy.position.set(p.x, 1.1 * p.s - 0.15, p.z);
-    dummy.updateMatrix();
-    mapleTrunkInst.setMatrixAt(i, dummy.matrix);
+    const c = Math.cos(p.rot), sn = Math.sin(p.rot);
+    const off = (lx, ly, lz) => [p.x + (lx * c - lz * sn) * p.s, ly * p.s, p.z + (lx * sn + lz * c) * p.s];
+    dummy.rotation.set(0, p.rot, -0.07); dummy.scale.setScalar(p.s); dummy.position.set(p.x, 1.1 * p.s - 0.15, p.z); dummy.updateMatrix(); mapleTrunkInst.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(-0.1, p.rot, 0.72); dummy.scale.setScalar(p.s); dummy.position.set(...off(-0.7, 2.15, 0.1)); dummy.updateMatrix(); mapleBranchInst.setMatrixAt(i, dummy.matrix);
     dummy.rotation.set(0, p.rot, 0);
-    dummy.scale.set(p.s * 1.15, p.s * 0.75, p.s * 1.1);
-    dummy.position.set(p.x, 3.0 * p.s, p.z);
-    dummy.updateMatrix();
-    mapleCrown.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.16, p.s * 0.64, p.s * 1.06); dummy.position.set(...off(0.15, 2.95, 0.0)); dummy.updateMatrix(); mapleCrown1.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.05, p.s * 0.58, p.s * 0.96); dummy.position.set(...off(-1.05, 3.05, 0.2)); dummy.updateMatrix(); mapleCrown2.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 0.95, p.s * 0.54, p.s * 0.9); dummy.position.set(...off(0.45, 3.62, -0.35)); dummy.updateMatrix(); mapleCrown3.setMatrixAt(i, dummy.matrix);
   });
-  [mapleTrunkInst, mapleCrown].forEach((m) => {
+  [mapleTrunkInst, mapleBranchInst, mapleCrown1, mapleCrown2, mapleCrown3].forEach((m) => {
     m.instanceMatrix.needsUpdate = true;
     m.castShadow = true;
     envGroup.add(m);
@@ -407,9 +418,11 @@ export function buildEnvironment(ctx, biomeConfig) {
     const pineN = Math.min(pinePts.length, p.counts.pines);
     pineTrunkInst.count = pineN; pineCone1.count = pineN; pineCone2.count = pineN; pineCone3.count = pineN;
     const sakN = Math.min(sakuraPts.length, p.counts.sakuras);
-    sakuraTrunkInst.count = sakN; sakuraCrown1.count = sakN; sakuraCrown2.count = sakN;
+    sakuraTrunkInst.count = sakN; sakuraBranchInst.count = sakN;
+    sakuraCrown1.count = sakN; sakuraCrown2.count = sakN; sakuraCrown3.count = sakN; sakuraCrown4.count = sakN;
     const mapN = Math.min(maplePts.length, p.counts.maples);
-    mapleTrunkInst.count = mapN; mapleCrown.count = mapN;
+    mapleTrunkInst.count = mapN; mapleBranchInst.count = mapN;
+    mapleCrown1.count = mapN; mapleCrown2.count = mapN; mapleCrown3.count = mapN;
 
     for (const ll of lanternLights) {
       if (p.torchLights >= 4) ll.light.visible = true;

@@ -1,5 +1,5 @@
-// VFX, telegraphs, meteors, cracks & particles manager
-import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
+// VFX, telegraphs, meteors, cooling lava cracks, dust puffs, bursts & particles
+import { EMISSIVE_LAYER, addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 
 export function createVfxManager(ctx) {
   const { THREE, scene } = ctx;
@@ -9,6 +9,10 @@ export function createVfxManager(ctx) {
   const meteors = [];
   const particles = [];
   const crackDecals = [];
+  const dustGeo = new THREE.IcosahedronGeometry(0.55, 1);
+  const confettiGeo = new THREE.PlaneGeometry(0.32, 0.24);
+  const coolStartCol = new THREE.Color(0xff9944);
+  const coolEndCol = new THREE.Color(0x321d14);
 
   function createTelegraphRing(x, z, radius, duration, color = 0xff2828) {
     const group = new THREE.Group();
@@ -56,34 +60,20 @@ export function createVfxManager(ctx) {
   }
 
   function spawnCrackDecal(x, z, radius) {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    ctx.translate(128, 128);
-    ctx.strokeStyle = 'rgba(32, 20, 14, 0.85)';
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
-      ctx.lineWidth = 4 + Math.random() * 4;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      let r = 0;
-      let ang = a;
-      while (r < 110) {
-        r += 24 + Math.random() * 20;
-        ang += (Math.random() - 0.5) * 0.35;
-        ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
-      }
-      ctx.stroke();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, depthWrite: false });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2.1, radius * 2.1), mat);
+    const mat = new THREE.MeshBasicMaterial({
+      map: ctx.textures.lavaCrackTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2.35, radius * 2.35), mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.04, z);
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+    mesh.position.set(x, 0.045, z);
+    addEmissive(mesh);
     scene.add(mesh);
-    crackDecals.push({ mesh, mat, tex, life: 5.5, maxLife: 5.5 });
+    crackDecals.push({ mesh, mat, life: 6.0, maxLife: 6.0, emissiveActive: true });
   }
 
   const boxPartGeo = new THREE.DodecahedronGeometry(0.24, 0);
@@ -96,11 +86,13 @@ export function createVfxManager(ctx) {
     const scale = opts.scale ?? 1.0;
     const gravity = opts.gravity ?? 14;
     const useShard = opts.shard ?? false;
+    const useEmissive = opts.emissive ?? false;
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false });
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(useShard ? shardGeo : boxPartGeo, mat.clone());
       m.position.copy(pos);
       m.scale.setScalar(scale * (0.55 + Math.random() * 0.75));
+      if (useEmissive) addEmissive(m);
       const a = Math.random() * Math.PI * 2;
       const spd = (0.35 + Math.random() * 0.85) * speed;
       const vel = new THREE.Vector3(Math.cos(a) * spd, (0.45 + Math.random() * 0.85) * upSpeed, Math.sin(a) * spd);
@@ -311,12 +303,113 @@ export function createVfxManager(ctx) {
     ctx.boss.meteorSpawnQueue.length = 0;
   }
 
+  function spawnDustPuffs(x, z, count = 10, spread = 3.6) {
+    const palette = [0xe8dac2, 0xd4c1a5];
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(dustGeo, mat);
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+      const dist = 0.4 + Math.random() * 0.7;
+      mesh.position.set(x + Math.cos(a) * dist, 0.36 + Math.random() * 0.22, z + Math.sin(a) * dist);
+      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+      scene.add(mesh);
+
+      const dur = 0.6 + Math.random() * 0.28;
+      const targetR = spread * (0.65 + Math.random() * 0.45);
+      const rise = 1.1 + Math.random() * 1.1;
+      const startX = mesh.position.x;
+      const startZ = mesh.position.z;
+      const startY = mesh.position.y;
+      vfxs.push({
+        life: dur,
+        maxLife: dur,
+        update(t) {
+          const ease = 1 - Math.pow(1 - t, 2);
+          mesh.position.set(startX + Math.cos(a) * targetR * ease, startY + rise * ease, startZ + Math.sin(a) * targetR * ease);
+          const s = 0.52 + t * 1.15;
+          mesh.scale.setScalar(s);
+          mat.opacity = 0.38 * Math.pow(1 - t, 1.8);
+        },
+        dispose() {
+          scene.remove(mesh);
+          mat.dispose();
+        },
+      });
+    }
+  }
+
+  function spawnVictoryBurst(x, y, z, big = false) {
+    const pillarCount = big ? 8 : 5;
+    const pillarColor = big ? 0xffe484 : 0x7ef3ff;
+    const pillarLen = big ? 15 : 9.5;
+    const pillarRad = big ? 0.55 : 0.36;
+    const pillarDur = big ? 1.8 : 1.05;
+    for (let i = 0; i < pillarCount; i++) {
+      const geo = new THREE.CylinderGeometry(0.08, pillarRad, pillarLen, 6, 1, true);
+      const mat = new THREE.MeshBasicMaterial({
+        color: pillarColor,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(geo, mat);
+      beam.position.set(x, y, z);
+      const yaw = (i / pillarCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      beam.rotation.order = 'YXZ';
+      beam.rotation.y = yaw;
+      beam.rotation.z = 0.28 + Math.random() * 0.58;
+      addEmissive(beam);
+      scene.add(beam);
+      vfxs.push({
+        life: pillarDur,
+        maxLife: pillarDur,
+        update(t) {
+          const s = 0.55 + t * 0.95;
+          beam.scale.set(s, 0.7 + (1 - t * 0.3) * 0.55, s);
+          mat.opacity = 0.85 * Math.pow(1 - t, 1.4);
+        },
+        dispose() {
+          scene.remove(beam);
+          geo.dispose();
+          mat.dispose();
+        },
+      });
+    }
+
+    const confettiColors = [0xffe478, 0xffa8cc, 0x7cf4ff, 0xffffff];
+    const confettiCount = big ? 48 : 22;
+    for (let i = 0; i < confettiCount; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: confettiColors[i % confettiColors.length],
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(confettiGeo, mat);
+      m.position.set(x, y, z);
+      m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      const a = Math.random() * Math.PI * 2;
+      const spd = (big ? 5.5 : 4.2) + Math.random() * (big ? 7.5 : 5.0);
+      const vel = new THREE.Vector3(Math.cos(a) * spd, (big ? 8.5 : 6.5) + Math.random() * 5.0, Math.sin(a) * spd);
+      scene.add(m);
+      const life = (big ? 2.4 : 1.4) * (0.8 + Math.random() * 0.35);
+      particles.push({ mesh: m, vel, life, maxLife: life, gravity: 7.5, rotSpd: 6 + Math.random() * 7 });
+    }
+  }
+
   function clearCrackDecals() {
     for (const d of crackDecals) {
       scene.remove(d.mesh);
       d.mesh.geometry.dispose();
       d.mat.dispose();
-      d.tex.dispose();
     }
     crackDecals.length = 0;
   }
@@ -354,7 +447,8 @@ export function createVfxManager(ctx) {
           m.rockMat.dispose();
           m.trailMat.dispose();
           spawnShockwave(m.x, m.z, 0.4, 3.2, 0xff7b2c, 0.36);
-          spawnParticles(new THREE.Vector3(m.x, 0.5, m.z), 14, 0xff9438, { speed: 7, upSpeed: 6, life: 0.5, scale: 1.0 });
+          spawnDustPuffs(m.x, m.z, 5, 2.0);
+          spawnParticles(new THREE.Vector3(m.x, 0.5, m.z), 14, 0xff9438, { speed: 7, upSpeed: 6, life: 0.5, scale: 1.0, emissive: true });
           spawnParticles(new THREE.Vector3(m.x, 0.4, m.z), 10, 0x80634c, { speed: 6, upSpeed: 5, life: 0.6, scale: 1.1 });
           spawnCrackDecal(m.x, m.z, 2.2);
           ctx.sfx.meteorImpact();
@@ -400,16 +494,27 @@ export function createVfxManager(ctx) {
         }
       }
 
-      // Fade ground cracks
+      // Cool & fade molten lava cracks (EMISSIVE_LAYER for first 1.8s, then ember -> charred)
       for (let i = crackDecals.length - 1; i >= 0; i--) {
         const d = crackDecals[i];
         d.life -= dt;
-        d.mat.opacity = Math.max(0, (d.life / d.maxLife) * 0.85);
+        const age = d.maxLife - d.life;
+        if (age < 1.8) {
+          d.mat.color.setHex(0xffffff);
+          d.mat.opacity = 0.9 + Math.sin(age * 10) * 0.05;
+        } else {
+          if (d.emissiveActive) {
+            d.mesh.layers.disable(EMISSIVE_LAYER);
+            d.emissiveActive = false;
+          }
+          const k = Math.min(1, (age - 1.8) / (d.maxLife - 1.8));
+          d.mat.color.lerpColors(coolStartCol, coolEndCol, Math.min(1, k * 1.4));
+          d.mat.opacity = Math.max(0, (1 - k) * 0.9);
+        }
         if (d.life <= 0) {
           scene.remove(d.mesh);
           d.mesh.geometry.dispose();
           d.mat.dispose();
-          d.tex.dispose();
           crackDecals.splice(i, 1);
         }
       }
@@ -429,8 +534,8 @@ export function createVfxManager(ctx) {
     spawnWhirlwindVFX,
     spawnLightningStrike,
     spawnMeteor,
-    spawnDustPuffs() {},
-    spawnVictoryBurst() {},
+    spawnDustPuffs,
+    spawnVictoryBurst,
     clearBossTelegraphs,
     clearCrackDecals,
     update,

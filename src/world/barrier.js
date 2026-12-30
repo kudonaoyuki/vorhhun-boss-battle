@@ -6,8 +6,8 @@ export function createBarrierDome(THREE, cfg = {}) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new THREE.Color(cfg.colorHex ?? 0x8ec8ff) },
-      uOpacity: { value: 0.28 },
+      uColor: { value: new THREE.Color(cfg.colorHex ?? 0x72c2ff) },
+      uOpacity: { value: 0.18 },
       uReveal: { value: 1.0 },
       uPulse: { value: 0.0 },
     },
@@ -44,7 +44,7 @@ export function createBarrierDome(THREE, cfg = {}) {
         vec2 b = mod(uv - h, r) - h;
         vec2 gv = dot(a, a) < dot(b, b) ? a : b;
         float d = 0.5 - hexEdgeDist(gv);
-        return 1.0 - smoothstep(0.025, 0.075, d);
+        return 1.0 - smoothstep(0.013, 0.040, d);
       }
 
       void main() {
@@ -60,12 +60,12 @@ export function createBarrierDome(THREE, cfg = {}) {
         float southFade = 1.0 - smoothstep(4.5, 13.5, vWorldPos.z) * 0.88;
         float scan = smoothstep(0.92, 1.0, sin(vLocalPos.y * 0.7 - uTime * 2.2) * 0.5 + 0.5);
 
-        float alpha = (line * 0.78 + groundRim * 0.65 + scan * 0.14 + 0.04) * topFade * southFade;
-        alpha *= (uOpacity + uPulse * 0.35);
+        float alpha = (line * 0.70 + groundRim * 0.52 + scan * 0.12 + 0.018) * topFade * southFade;
+        alpha *= (uOpacity + uPulse * 0.32);
         if (alpha < 0.015) discard;
 
-        vec3 col = mix(uColor, vec3(1.0), line * 0.45 + groundRim * 0.35 + uPulse * 0.3);
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+        vec3 col = mix(uColor, vec3(1.0), line * 0.38 + groundRim * 0.3 + uPulse * 0.25);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
       }
     `,
     transparent: true,
@@ -79,8 +79,8 @@ export function createBarrierDome(THREE, cfg = {}) {
   // Enable EMISSIVE_LAYER (2) only; never call addOutline on barrier
   mesh.layers.enable(2);
 
-  const targetColor = new THREE.Color(cfg.colorHex ?? 0x8ec8ff);
-  let targetOpacity = 0.28;
+  const targetColor = new THREE.Color(cfg.colorHex ?? 0x72c2ff);
+  let targetOpacity = 0.18;
   let targetReveal = 1.0;
   let mode = 'title';
 
@@ -89,22 +89,22 @@ export function createBarrierDome(THREE, cfg = {}) {
     setState(nextMode) {
       mode = nextMode;
       if (nextMode === 'title') {
-        targetColor.setHex(cfg.colorHex ?? 0x8ec8ff);
-        targetOpacity = 0.26;
+        targetColor.setHex(cfg.colorHex ?? 0x72c2ff);
+        targetOpacity = 0.18;
         targetReveal = 1.0;
         mesh.scale.setScalar(1.0);
         mesh.visible = true;
       } else if (nextMode === 'phase1') {
-        targetColor.setHex(cfg.colorHex ?? 0x8ec8ff);
-        targetOpacity = 0.40;
+        targetColor.setHex(cfg.colorHex ?? 0x72c2ff);
+        targetOpacity = 0.28;
         mat.uniforms.uReveal.value = 0.05;
         targetReveal = 1.0;
-        mat.uniforms.uPulse.value = 0.8;
+        mat.uniforms.uPulse.value = 0.72;
         mesh.scale.setScalar(1.0);
         mesh.visible = true;
       } else if (nextMode === 'phase2') {
         targetColor.setHex(cfg.phase2ColorHex ?? 0xc88cff);
-        targetOpacity = 0.56;
+        targetOpacity = 0.44;
         mat.uniforms.uPulse.value = 1.0;
       } else if (nextMode === 'victory') {
         targetOpacity = 0.0;
