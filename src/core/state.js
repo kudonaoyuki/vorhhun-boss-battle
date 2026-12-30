@@ -1,6 +1,6 @@
 // Shared mutable game context passed explicitly to every module (no hidden globals)
 
-export function createGameContext(THREE, { biome, boss, playerClass, quality = 'high' }) {
+export function createGameContext(THREE, { biome, boss, playerClass, quality = 'hd' }) {
   return {
     THREE,
     renderer: null,

@@ -109,6 +109,7 @@ export function createCombatSystem(ctx) {
     ctx.hud.spawnDamageNumber(p.clone().add(new THREE.Vector3(0, 1.5, 0)), ctx.bossConfig.partBreakBonusDmg.toLocaleString(), 'crit', `${hand.label} BREAK!`);
 
     ctx.hud.showBanner(`部位破壊！ ${hand.label} BREAK!`, false, 2.8);
+    ctx.env.triggerBarrierPulse();
     ctx.sfx.partBreak();
     ctx.shakeMag = Math.max(ctx.shakeMag, 1.15);
     ctx.hitstopTimer = 0.06;
@@ -139,6 +140,7 @@ export function createCombatSystem(ctx) {
     ctx.vfx.clearBossTelegraphs();
     ctx.sfx.roar();
     ctx.shakeMag = Math.max(ctx.shakeMag, 1.25);
+    ctx.env.setBarrierState('phase2');
     ctx.hud.showBanner('VORHHUN 覚醒！ PHASE 2', true, 3.0);
   }
 
@@ -371,6 +373,7 @@ export function createCombatSystem(ctx) {
     ctx.hud.ui.resultOverlay.classList.add('hidden');
     ctx.hud.ui.hud.classList.remove('hidden');
     ctx.hud.showBanner('VORHHUN 討伐開始！', false, 1.8);
+    ctx.env.setBarrierState('phase1');
     ctx.sfx.roar();
   }
 
@@ -385,6 +388,7 @@ export function createCombatSystem(ctx) {
     ctx.boss.state = 'dead';
     ctx.boss.deadDrop = 0;
     ctx.vfx.clearBossTelegraphs();
+    ctx.env.setBarrierState('victory');
     ctx.sfx.victory();
     ctx.hud.showBanner('VORHHUN 討伐完了！', false, 3.0);
     setTimeout(() => {

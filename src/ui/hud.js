@@ -190,7 +190,7 @@ export function createHudController(ctx) {
   }
 
   function bindToolbarButtons() {
-    const initPreset = QUALITY_PRESETS[ctx.quality] || QUALITY_PRESETS.high;
+    const initPreset = QUALITY_PRESETS[ctx.quality] || QUALITY_PRESETS.hd;
     ui.btnQuality.textContent = initPreset.label;
     ui.btnSound.textContent = ctx.sfx.enabled ? '🔊 音 ON' : '🔇 音 OFF';
 

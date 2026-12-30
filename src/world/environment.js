@@ -1,183 +1,466 @@
-// Arena environment builder (M0 parity: cobblestone floating arena, cliffs, cloud sea & motes)
-import { ARENA_RADIUS } from '../config.js';
+// East-West mythic sanctuary environment: hand-painted altar, lush meadow, stone lanterns, pines/sakuras/maples & hex barrier
+import { ARENA_RADIUS, QUALITY_PRESETS } from '../config.js';
 import { addOutline, addEmissive, createToonMaterial } from '../graphics/materials.js';
 import { makeSeededRand } from '../graphics/textures.js';
+import { createBarrierDome } from './barrier.js';
 
-export function buildEnvironment(ctx, _biomeConfig) {
+function createCrossPlaneGeo(THREE, w, h, yOffset = 0) {
+  const geo = new THREE.BufferGeometry();
+  const hw = w * 0.5;
+  const y0 = yOffset;
+  const y1 = yOffset + h;
+  const pos = new Float32Array([
+    -hw, y0, 0,   hw, y0, 0,   hw, y1, 0,
+    -hw, y0, 0,   hw, y1, 0,  -hw, y1, 0,
+      0, y0, -hw,  0, y0, hw,   0, y1, hw,
+      0, y0, -hw,  0, y1, hw,   0, y1, -hw,
+  ]);
+  const uv = new Float32Array([
+    0, 0, 1, 0, 1, 1,
+    0, 0, 1, 1, 0, 1,
+    0, 0, 1, 0, 1, 1,
+    0, 0, 1, 1, 0, 1,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildEnvironment(ctx, biomeConfig) {
   const { THREE, scene, textures } = ctx;
-  const clouds = [];
-  const motes = [];
   const envGroup = new THREE.Group();
   scene.add(envGroup);
+  const rand = makeSeededRand(2026);
+  const initPreset = QUALITY_PRESETS[ctx.quality] || QUALITY_PRESETS.hd;
 
-  // Arena cobblestone top disc
-  const floorGeo = new THREE.CylinderGeometry(ARENA_RADIUS, ARENA_RADIUS - 0.1, 1.2, 48);
-  const floorSideMat = createToonMaterial(THREE, { color: 0x7b634b, map: textures.cliffTex });
-  const floorTopMat = createToonMaterial(THREE, { map: textures.cobbleTex, color: 0xffffff });
-  const floorMesh = new THREE.Mesh(floorGeo, [floorSideMat, floorTopMat, floorSideMat]);
-  floorMesh.position.y = -0.6;
+  // 1. Lush hand-painted emerald meadow surrounding the ancient altar
+  const meadowMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(78, 48),
+    createToonMaterial(THREE, { map: textures.meadowTex, color: 0xffffff })
+  );
+  meadowMesh.rotation.x = -Math.PI / 2;
+  meadowMesh.position.set(0, -0.18, -4);
+  meadowMesh.receiveShadow = true;
+  envGroup.add(meadowMesh);
+
+  // 2. Circular ancient stone temple altar (top surface exactly y = 0.0)
+  const floorSideMat = createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0x8e8474 });
+  const floorTopMat = createToonMaterial(THREE, { map: textures.altarTex, color: 0xffffff });
+  const floorMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(ARENA_RADIUS, ARENA_RADIUS + 0.35, 0.36, 48),
+    [floorSideMat, floorTopMat, floorSideMat]
+  );
+  floorMesh.position.y = -0.18;
   floorMesh.receiveShadow = true;
   envGroup.add(floorMesh);
 
-  // Ornate carved stone outer rim segments
-  const rimMat = createToonMaterial(THREE, { color: 0xb09978, map: textures.mossyRockTex });
-  const rimRing = new THREE.Mesh(new THREE.TorusGeometry(ARENA_RADIUS + 0.15, 0.62, 7, 40), rimMat);
+  const rimRing = new THREE.Mesh(
+    new THREE.TorusGeometry(ARENA_RADIUS + 0.12, 0.34, 7, 48),
+    createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0xa69d8a })
+  );
   rimRing.rotation.x = Math.PI / 2;
-  rimRing.position.y = -0.18;
+  rimRing.position.y = -0.05;
   rimRing.receiveShadow = true;
-  addOutline(rimRing, 0.09, 0x2a1d14);
+  addOutline(rimRing);
   envGroup.add(rimRing);
 
-  // Pedestal tapering down into clouds
-  const pedMat = createToonMaterial(THREE, { map: textures.cliffTex, color: 0x99795a });
-  const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_RADIUS - 0.2, ARENA_RADIUS - 4.5, 9, 18), pedMat);
-  ped1.position.y = -5.4;
-  addOutline(ped1, 0.18, 0x2a1d14);
-  envGroup.add(ped1);
+  // 3. Weathered carved rune monoliths around north/east/west altar edge
+  const monoMat = createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0xb7b0a0 });
+  const runeGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd270 });
+  const monoAngles = [-2.22, -1.68, -0.92, 0.92, 1.68, 2.22];
+  for (const a of monoAngles) {
+    const mx = Math.sin(a) * (ARENA_RADIUS + 0.5);
+    const mz = -Math.cos(a) * (ARENA_RADIUS + 0.5);
+    if (mz > 10.5) continue;
+    const h = 3.0 + rand() * 0.9;
+    const g = new THREE.Group();
+    g.position.set(mx, -0.05, mz);
+    g.rotation.y = -a;
 
-  const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_RADIUS - 4.2, 4.5, 16, 14), pedMat);
-  ped2.position.y = -17.5;
-  envGroup.add(ped2);
+    const stone = new THREE.Mesh(new THREE.BoxGeometry(1.3, h, 0.62), monoMat);
+    stone.position.y = h * 0.5;
+    stone.castShadow = true;
+    stone.receiveShadow = true;
+    addOutline(stone);
+    g.add(stone);
 
-  // Weathered stone rune pillars around east, west, and northern edges (south clear for camera!)
-  const pillarAngles = [-2.55, -2.05, -0.55, 0.55, 2.05, 2.55, -1.08, 1.08];
-  const pillarMat = createToonMaterial(THREE, { color: 0xb7a78d, map: textures.mossyRockTex });
-  const glowBandMat = new THREE.MeshBasicMaterial({ color: 0x62e5ff });
-  pillarAngles.forEach((a, i) => {
-    const px = Math.sin(a) * (ARENA_RADIUS - 0.25);
-    const pz = -Math.cos(a) * (ARENA_RADIUS - 0.25);
-    if (pz > 10.5) return; // keep camera side unobstructed
-    const h = 3.2 + (i % 3) * 1.1;
-    const pGroup = new THREE.Group();
-    pGroup.position.set(px, 0, pz);
-    pGroup.rotation.y = -a;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 0.55, 4), monoMat);
+    cap.position.y = h + 0.22;
+    cap.rotation.y = Math.PI / 4;
+    addOutline(cap);
+    g.add(cap);
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.8, 1.75), pillarMat);
-    base.position.y = 0.4;
+    const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.24, h * 0.55), runeGlowMat);
+    rune.position.set(0, h * 0.52, 0.33);
+    addEmissive(rune);
+    g.add(rune);
+
+    envGroup.add(g);
+  }
+
+  // 4. Six weathered Japanese stone lanterns (石灯籠) with warm light pools & flickering flames
+  const lanternMat = createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0xb8b2a6 });
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xffb344 });
+  const flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xfff5b8 });
+  const lightPoolGeo = new THREE.CircleGeometry(2.9, 20);
+  const lightPoolMat = new THREE.MeshBasicMaterial({
+    map: textures.warmGlowTex,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const torchCfgs = biomeConfig?.torches || [
+    { angle: -2.45, radius: 16.65 },
+    { angle: -1.35, radius: 16.65 },
+    { angle: -0.58, radius: 16.65 },
+    { angle: 0.58, radius: 16.65 },
+    { angle: 1.35, radius: 16.65 },
+    { angle: 2.45, radius: 16.65 },
+  ];
+  const flames = [];
+  const lanternLights = [];
+  const litIndicesHigh = [0, 2, 3, 5];
+  const litIndicesPixel = [2, 3];
+
+  torchCfgs.forEach((tc, idx) => {
+    const lx = Math.sin(tc.angle) * tc.radius;
+    const lz = -Math.cos(tc.angle) * tc.radius;
+    const g = new THREE.Group();
+    g.position.set(lx, 0, lz);
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.36, 0.95), lanternMat);
+    base.position.y = 0.18;
     base.castShadow = true;
     base.receiveShadow = true;
-    addOutline(base, 0.06, 0x241812);
-    pGroup.add(base);
+    addOutline(base);
+    g.add(base);
 
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.72, h, 7), pillarMat);
-    col.position.y = 0.8 + h * 0.5;
-    col.castShadow = true;
-    col.receiveShadow = true;
-    addOutline(col, 0.06, 0x241812);
-    pGroup.add(col);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.35, 6), lanternMat);
+    pillar.position.y = 1.0;
+    pillar.castShadow = true;
+    addOutline(pillar);
+    g.add(pillar);
 
-    // moss cap
-    const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), createToonMaterial(THREE, { color: 0x62a844 }));
-    cap.position.y = 0.8 + h + 0.1;
-    cap.castShadow = true;
-    addOutline(cap, 0.05, 0x1d2b15);
-    pGroup.add(cap);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.2, 0.98), lanternMat);
+    deck.position.y = 1.72;
+    addOutline(deck);
+    g.add(deck);
 
-    // glowing rune crystal shard on pillar
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glowBandMat);
-    gem.position.set(0, 1.6 + h * 0.45, 0.72);
-    addOutline(gem);
-    addEmissive(gem);
-    pGroup.add(gem);
+    // Glowing firebox flame core (no outline, blooms softly)
+    const flameOuter = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), flameOuterMat);
+    flameOuter.position.y = 2.08;
+    addEmissive(flameOuter);
+    g.add(flameOuter);
 
-    envGroup.add(pGroup);
+    const flameInner = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), flameInnerMat);
+    flameInner.position.y = 2.1;
+    addEmissive(flameInner);
+    g.add(flameInner);
+    flames.push({ outer: flameOuter, inner: flameInner, phase: idx * 1.4 });
+
+    // Stone pagoda roof cap
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.82, 0.56, 4), lanternMat);
+    roof.position.y = 2.66;
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    addOutline(roof);
+    g.add(roof);
+
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 5), lanternMat);
+    finial.position.y = 3.0;
+    addOutline(finial);
+    g.add(finial);
+
+    const pool = new THREE.Mesh(lightPoolGeo, lightPoolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.04;
+    g.add(pool);
+
+    if (litIndicesHigh.includes(idx)) {
+      const pt = new THREE.PointLight(0xffa64d, 3.2, 13, 1.7);
+      pt.position.set(0, 2.35, 0);
+      g.add(pt);
+      lanternLights.push({ idx, light: pt, baseIntensity: 3.2, phase: idx * 1.9 });
+    }
+
+    envGroup.add(g);
   });
 
-  // Surrounding monumental cliff crags framing the battle
-  const rand = makeSeededRand(1337);
-  const cliffMat = createToonMaterial(THREE, { map: textures.cliffTex, color: 0xa18362 });
-  const mossTopMat = createToonMaterial(THREE, { color: 0x5ca143 });
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    const pzDir = Math.cos(angle);
-    if (pzDir > 0.45) continue; // leave southern foreground open to sky/clouds
-    const dist = 34 + rand() * 24;
-    const r = 4.2 + rand() * 5.2;
-    const h = 18 + rand() * 24;
-    const cliff = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6 + Math.floor(rand() * 3)), cliffMat);
-    cliff.position.set(Math.sin(angle) * dist, -12 + h * 0.38, Math.cos(angle) * dist - 8);
-    cliff.rotation.y = rand() * Math.PI;
-    addOutline(cliff, 0.22, 0x3b2c20);
-    envGroup.add(cliff);
+  // 5. Instanced East-West meadow foliage, rocks, pines, sakuras & autumn maples
+  const dummy = new THREE.Object3D();
+  const maxCounts = QUALITY_PRESETS.hd.counts;
 
-    const ridgeMoss = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.72, 2.2, 7), mossTopMat);
-    ridgeMoss.position.set(cliff.position.x, cliff.position.y + h * 0.16, cliff.position.z);
-    envGroup.add(ridgeMoss);
+  // Grass tufts
+  const grassInst = new THREE.InstancedMesh(
+    createCrossPlaneGeo(THREE, 0.85, 0.58, 0),
+    createToonMaterial(THREE, { map: textures.grassTuftTex, alphaTest: 0.45, side: THREE.DoubleSide }),
+    maxCounts.grass
+  );
+  for (let i = 0; i < maxCounts.grass; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 16.5 + Math.sqrt(rand()) * 32;
+    dummy.position.set(Math.sin(a) * r, -0.14, -Math.cos(a) * r);
+    dummy.rotation.set(0, rand() * Math.PI, 0);
+    dummy.scale.setScalar(0.8 + rand() * 0.65);
+    dummy.updateMatrix();
+    grassInst.setMatrixAt(i, dummy.matrix);
   }
+  grassInst.instanceMatrix.needsUpdate = true;
+  envGroup.add(grassInst);
 
-  // Stylized fluffy drifting sea of clouds (雲海)
-  const cloudMat = createToonMaterial(THREE, { color: 0xf4f7fb, emissive: 0xc2d8ec, emissiveIntensity: 0.24 });
-  const cloudGeo = new THREE.DodecahedronGeometry(1, 1);
-  for (let i = 0; i < 58; i++) {
-    const cluster = new THREE.Group();
-    const puffs = 3 + Math.floor(rand() * 3);
-    for (let p = 0; p < puffs; p++) {
-      const s = 2.6 + rand() * 3.4;
-      const m = new THREE.Mesh(cloudGeo, cloudMat);
-      m.scale.set(s * 1.4, s * 0.62, s * 1.15);
-      m.position.set((p - puffs * 0.5) * 3.2, (rand() - 0.5) * 1.2, (rand() - 0.5) * 2.5);
-      cluster.add(m);
+  // Wildflowers (tinted per instance)
+  const flowerColors = [0xffe055, 0x80e8ff, 0xff9ec4, 0xfff8e6];
+  const flowerInst = new THREE.InstancedMesh(
+    createCrossPlaneGeo(THREE, 0.48, 0.42, 0),
+    createToonMaterial(THREE, { map: textures.flowerTuftTex, alphaTest: 0.45, side: THREE.DoubleSide }),
+    maxCounts.flowers
+  );
+  const fCol = new THREE.Color();
+  for (let i = 0; i < maxCounts.flowers; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 16.8 + Math.sqrt(rand()) * 28;
+    dummy.position.set(Math.sin(a) * r, -0.14, -Math.cos(a) * r);
+    dummy.rotation.set(0, rand() * Math.PI, 0);
+    dummy.scale.setScalar(0.82 + rand() * 0.5);
+    dummy.updateMatrix();
+    flowerInst.setMatrixAt(i, dummy.matrix);
+    fCol.setHex(flowerColors[i % flowerColors.length]);
+    flowerInst.setColorAt(i, fCol);
+  }
+  flowerInst.instanceMatrix.needsUpdate = true;
+  if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
+  envGroup.add(flowerInst);
+
+  // Mossy boulders & pebbles
+  const rockInst = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(0.55, 0),
+    createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0xa6a092 }),
+    maxCounts.rocks
+  );
+  for (let i = 0; i < maxCounts.rocks; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 17.0 + Math.sqrt(rand()) * 34;
+    dummy.position.set(Math.sin(a) * r, -0.05, -Math.cos(a) * r);
+    dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+    const sx = 0.65 + rand() * 1.45;
+    dummy.scale.set(sx, 0.45 + rand() * 0.85, sx * (0.8 + rand() * 0.4));
+    dummy.updateMatrix();
+    rockInst.setMatrixAt(i, dummy.matrix);
+  }
+  rockInst.instanceMatrix.needsUpdate = true;
+  rockInst.receiveShadow = true;
+  envGroup.add(rockInst);
+
+  function pickTreePositions(count, minR, maxR) {
+    const pts = [];
+    let guard = 0;
+    while (pts.length < count && guard < count * 25) {
+      guard++;
+      const a = rand() * Math.PI * 2;
+      const r = minR + rand() * (maxR - minR);
+      const x = Math.sin(a) * r;
+      const z = -Math.cos(a) * r;
+      if (z > 8.5 && Math.abs(x) < 17.0) continue; // keep south camera lane wide open
+      if (z < -11.0 && z > -25.0 && Math.abs(x) < 10.5) continue; // keep Vorhhun clear
+      pts.push({ x, z, s: 0.85 + rand() * 0.55, rot: rand() * Math.PI * 2 });
     }
-    const angle = rand() * Math.PI * 2;
-    const radius = 16 + rand() * 68;
-    const baseY = -6.0 - rand() * 8.5;
-    cluster.position.set(Math.cos(angle) * radius, baseY, Math.sin(angle) * radius - 6);
-    envGroup.add(cluster);
-    clouds.push({
-      group: cluster,
-      angle,
-      radius,
-      baseY,
-      speed: (0.008 + rand() * 0.015) * (rand() > 0.5 ? 1 : -1),
-      bobOffset: rand() * Math.PI * 2,
-    });
+    return pts;
   }
 
-  // Rising ambient golden-cyan rune motes
-  const moteGeo = new THREE.OctahedronGeometry(0.11, 0);
-  for (let i = 0; i < 34; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: i % 2 === 0 ? 0xffdf80 : 0x70ecff,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    });
+  // Ancient multi-tier pine trees (老松)
+  const pinePts = pickTreePositions(maxCounts.pines, 22.0, 52.0);
+  const pineTrunkInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.26, 0.42, 2.2, 6),
+    createToonMaterial(THREE, { color: 0x5c3e28 }),
+    pinePts.length
+  );
+  const pineCone1 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 2.4, 7), createToonMaterial(THREE, { color: 0x2c6336 }), pinePts.length);
+  const pineCone2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.65, 2.2, 7), createToonMaterial(THREE, { color: 0x3b7a41 }), pinePts.length);
+  const pineCone3 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.1, 1.9, 7), createToonMaterial(THREE, { color: 0x519448 }), pinePts.length);
+  pinePts.forEach((p, i) => {
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.scale.setScalar(p.s);
+    dummy.position.set(p.x, 0.9 * p.s - 0.15, p.z);
+    dummy.updateMatrix();
+    pineTrunkInst.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(p.x, 2.5 * p.s, p.z); dummy.updateMatrix(); pineCone1.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(p.x, 3.8 * p.s, p.z); dummy.updateMatrix(); pineCone2.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(p.x, 5.0 * p.s, p.z); dummy.updateMatrix(); pineCone3.setMatrixAt(i, dummy.matrix);
+  });
+  [pineTrunkInst, pineCone1, pineCone2, pineCone3].forEach((m) => {
+    m.instanceMatrix.needsUpdate = true;
+    m.castShadow = true;
+    envGroup.add(m);
+  });
+
+  // Blooming pink cherry blossom trees (桜)
+  const sakuraPts = pickTreePositions(maxCounts.sakuras, 20.5, 44.0);
+  const sakuraTrunkInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.28, 0.48, 2.8, 7),
+    createToonMaterial(THREE, { color: 0x553b31 }),
+    sakuraPts.length
+  );
+  const sakuraCrown1 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.15, 1), createToonMaterial(THREE, { color: 0xf6a4c4 }), sakuraPts.length);
+  const sakuraCrown2 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.55, 1), createToonMaterial(THREE, { color: 0xffd2e4 }), sakuraPts.length);
+  sakuraPts.forEach((p, i) => {
+    dummy.rotation.set(0, p.rot, 0.08);
+    dummy.scale.setScalar(p.s);
+    dummy.position.set(p.x, 1.2 * p.s - 0.15, p.z);
+    dummy.updateMatrix();
+    sakuraTrunkInst.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.scale.set(p.s * 1.15, p.s * 0.78, p.s * 1.05);
+    dummy.position.set(p.x, 3.2 * p.s, p.z);
+    dummy.updateMatrix();
+    sakuraCrown1.setMatrixAt(i, dummy.matrix);
+    dummy.scale.set(p.s * 1.0, p.s * 0.72, p.s * 0.95);
+    dummy.position.set(p.x + 1.0 * p.s, 3.7 * p.s, p.z - 0.5 * p.s);
+    dummy.updateMatrix();
+    sakuraCrown2.setMatrixAt(i, dummy.matrix);
+  });
+  [sakuraTrunkInst, sakuraCrown1, sakuraCrown2].forEach((m) => {
+    m.instanceMatrix.needsUpdate = true;
+    m.castShadow = true;
+    envGroup.add(m);
+  });
+
+  // Crimson autumn maple trees (紅葉)
+  const maplePts = pickTreePositions(maxCounts.maples, 21.5, 45.0);
+  const mapleTrunkInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.24, 0.4, 2.5, 6),
+    createToonMaterial(THREE, { color: 0x4e3528 }),
+    maplePts.length
+  );
+  const mapleCrown = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.0, 1), createToonMaterial(THREE, { color: 0xd94832 }), maplePts.length);
+  maplePts.forEach((p, i) => {
+    dummy.rotation.set(0, p.rot, -0.06);
+    dummy.scale.setScalar(p.s);
+    dummy.position.set(p.x, 1.1 * p.s - 0.15, p.z);
+    dummy.updateMatrix();
+    mapleTrunkInst.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.scale.set(p.s * 1.15, p.s * 0.75, p.s * 1.1);
+    dummy.position.set(p.x, 3.0 * p.s, p.z);
+    dummy.updateMatrix();
+    mapleCrown.setMatrixAt(i, dummy.matrix);
+  });
+  [mapleTrunkInst, mapleCrown].forEach((m) => {
+    m.instanceMatrix.needsUpdate = true;
+    m.castShadow = true;
+    envGroup.add(m);
+  });
+
+  // Distant mossy cliff backdrop (north, east, west only)
+  const cliffMat = createToonMaterial(THREE, { map: textures.mossyRockTex, color: 0x938c7c });
+  const mossCapMat = createToonMaterial(THREE, { color: 0x4f8e40 });
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2;
+    if (Math.cos(angle) > 0.35) continue;
+    const dist = 48 + rand() * 18;
+    const r = 5.5 + rand() * 4.5;
+    const h = 15 + rand() * 12;
+    const cliff = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), cliffMat);
+    cliff.position.set(Math.sin(angle) * dist, h * 0.25 - 1.5, Math.cos(angle) * dist - 8);
+    cliff.rotation.y = rand() * Math.PI;
+    envGroup.add(cliff);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.72, 1.6, 7), mossCapMat);
+    cap.position.set(cliff.position.x, cliff.position.y + h * 0.14, cliff.position.z);
+    envGroup.add(cap);
+  }
+
+  // 6. Drifting pink sakura petals & glowing spirit fireflies
+  const petals = [];
+  const petalGeo = new THREE.PlaneGeometry(0.24, 0.15);
+  const petalMat = new THREE.MeshBasicMaterial({ color: 0xffbad6, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false });
+  for (let i = 0; i < 36; i++) {
+    const p = new THREE.Mesh(petalGeo, petalMat);
+    p.position.set((rand() - 0.5) * 34, 1.2 + rand() * 12, (rand() - 0.5) * 28 - 2);
+    p.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+    envGroup.add(p);
+    petals.push({ mesh: p, vx: 0.9 + rand() * 0.9, vy: 0.55 + rand() * 0.55, vz: 0.35 + rand() * 0.5, phase: rand() * Math.PI * 2 });
+  }
+
+  const motes = [];
+  const moteGeo = new THREE.OctahedronGeometry(0.09, 0);
+  for (let i = 0; i < 24; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffdf80 : 0x70ecff, transparent: true, opacity: 0.78, depthWrite: false });
     const m = new THREE.Mesh(moteGeo, mat);
     addEmissive(m);
     const a = rand() * Math.PI * 2;
-    const r = 3 + rand() * 14.5;
-    m.position.set(Math.cos(a) * r, rand() * 9, Math.sin(a) * r);
+    const r = 4 + rand() * 13.5;
+    m.position.set(Math.cos(a) * r, rand() * 8.5, Math.sin(a) * r);
     envGroup.add(m);
-    motes.push({ mesh: m, speedY: 0.45 + rand() * 0.7, phase: rand() * Math.PI * 2, baseX: m.position.x, baseZ: m.position.z });
+    motes.push({ mesh: m, speedY: 0.4 + rand() * 0.65, phase: rand() * Math.PI * 2, baseX: m.position.x });
   }
 
+  // 7. Hexagonal energy barrier dome
+  const barrier = createBarrierDome(THREE, biomeConfig?.barrier || { radius: 17.4, colorHex: 0x8ec8ff, phase2ColorHex: 0xc88cff });
+  envGroup.add(barrier.mesh);
+
+  function setQuality(key) {
+    const p = QUALITY_PRESETS[key] || QUALITY_PRESETS.hd;
+    grassInst.count = Math.min(maxCounts.grass, p.counts.grass);
+    flowerInst.count = Math.min(maxCounts.flowers, p.counts.flowers);
+    rockInst.count = Math.min(maxCounts.rocks, p.counts.rocks);
+    const pineN = Math.min(pinePts.length, p.counts.pines);
+    pineTrunkInst.count = pineN; pineCone1.count = pineN; pineCone2.count = pineN; pineCone3.count = pineN;
+    const sakN = Math.min(sakuraPts.length, p.counts.sakuras);
+    sakuraTrunkInst.count = sakN; sakuraCrown1.count = sakN; sakuraCrown2.count = sakN;
+    const mapN = Math.min(maplePts.length, p.counts.maples);
+    mapleTrunkInst.count = mapN; mapleCrown.count = mapN;
+
+    for (const ll of lanternLights) {
+      if (p.torchLights >= 4) ll.light.visible = true;
+      else if (p.torchLights >= 2) ll.light.visible = litIndicesPixel.includes(ll.idx);
+      else ll.light.visible = false;
+    }
+  }
+  setQuality(initPreset.key);
+
   function update(dt, elapsed) {
-    for (const c of clouds) {
-      c.angle += c.speed * dt;
-      c.group.position.x = Math.cos(c.angle) * c.radius;
-      c.group.position.z = Math.sin(c.angle) * c.radius - 6;
-      c.group.position.y = c.baseY + Math.sin(elapsed * 0.6 + c.bobOffset) * 0.85;
+    for (const f of flames) {
+      const flick = 1.0 + Math.sin(elapsed * 11.0 + f.phase) * 0.16;
+      f.outer.scale.set(1.0, flick, 1.0);
+      f.inner.scale.set(1.0, 1.0 + Math.cos(elapsed * 14.0 + f.phase) * 0.14, 1.0);
+    }
+    for (const ll of lanternLights) {
+      if (ll.light.visible) {
+        ll.light.intensity = ll.baseIntensity + Math.sin(elapsed * 9.5 + ll.phase) * 0.45;
+      }
+    }
+    for (const pt of petals) {
+      pt.mesh.position.x += (pt.vx + Math.sin(elapsed * 1.4 + pt.phase) * 0.45) * dt;
+      pt.mesh.position.y -= pt.vy * dt;
+      pt.mesh.position.z += pt.vz * dt;
+      pt.mesh.rotation.x += dt * 1.8;
+      pt.mesh.rotation.y += dt * 2.1;
+      if (pt.mesh.position.y < 0.2 || pt.mesh.position.x > 20 || pt.mesh.position.z > 16) {
+        pt.mesh.position.set(-18 + rand() * 26, 9 + rand() * 6, -16 + rand() * 20);
+      }
     }
     for (const m of motes) {
       m.mesh.position.y += m.speedY * dt;
       m.mesh.position.x = m.baseX + Math.sin(elapsed * 1.2 + m.phase) * 0.45;
       m.mesh.rotation.y += dt * 2.2;
-      if (m.mesh.position.y > 10.5) m.mesh.position.y = 0.2;
+      if (m.mesh.position.y > 9.5) m.mesh.position.y = 0.25;
     }
-  }
-
-  function dispose() {
-    scene.remove(envGroup);
+    barrier.update(dt, elapsed);
   }
 
   return {
     group: envGroup,
-    clouds,
     motes,
+    petals,
+    barrier,
     update,
-    setQuality() {},
-    setBarrierState() {},
-    triggerBarrierPulse() {},
-    dispose,
+    setQuality,
+    setBarrierState: (mode) => barrier.setState(mode),
+    triggerBarrierPulse: () => barrier.pulse(),
+    dispose() {
+      barrier.dispose();
+      scene.remove(envGroup);
+    },
   };
 }

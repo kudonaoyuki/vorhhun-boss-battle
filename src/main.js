@@ -33,7 +33,7 @@ const ctx = createGameContext(THREE, {
   biome: MOSSY_RUINS_BIOME,
   boss: VORHHUN_BOSS,
   playerClass: KNIGHT_CLASS,
-  quality: save.settings.quality || 'high',
+  quality: save.settings.quality || 'hd',
 });
 
 const container = document.getElementById('game-container');
@@ -46,7 +46,7 @@ ctx.scene = ctx.pipeline.scene;
 ctx.camera = ctx.pipeline.camera;
 ctx.lights = ctx.pipeline.lights;
 
-ctx.textures = createWorldTextures(THREE);
+ctx.textures = createWorldTextures(THREE, ctx.renderer);
 ctx.env = buildEnvironment(ctx, ctx.biomeConfig);
 ctx.player = createPlayer(ctx, ctx.classConfig);
 ctx.boss = createVorhhunBoss(ctx, ctx.bossConfig);
@@ -59,9 +59,9 @@ ctx.input.bindEvents();
 ctx.hud.bindToolbarButtons();
 
 const clock = new THREE.Clock();
-const camTargetPos = new THREE.Vector3(0, 17.5, 22.8);
-const camTargetLook = new THREE.Vector3(0, 1.8, -4.0);
-const curLook = new THREE.Vector3(0, 1.8, -4.0);
+const camTargetPos = new THREE.Vector3(0, 20.5, 25.5);
+const camTargetLook = new THREE.Vector3(0, 3.8, -5.2);
+const curLook = new THREE.Vector3(0, 3.8, -5.2);
 
 function animate() {
   requestAnimationFrame(animate);
@@ -84,21 +84,21 @@ function animate() {
   ctx.vfx.update(dt);
   ctx.hud.updateBanner(dt);
 
-  // Quarter-view camera tracking + subtle title orbit (M0 parity)
+  // Quarter-view camera tracking + subtle title orbit (Vorhhun head clears boss HUD)
   if (ctx.gameState === 'title') {
-    camTargetPos.set(Math.sin(ctx.elapsed * 0.22) * 5.2, 16.5, 22.8 + Math.cos(ctx.elapsed * 0.22) * 1.4);
-    camTargetLook.set(0, 3.8, -6.5);
+    camTargetPos.set(Math.sin(ctx.elapsed * 0.22) * 5.2, 20.2, 25.8 + Math.cos(ctx.elapsed * 0.22) * 1.4);
+    camTargetLook.set(0, 3.8, -6.0);
   } else {
     const isNarrow = window.innerWidth < 768;
     camTargetPos.set(
-      ctx.player.root.position.x * 0.52,
-      isNarrow ? 22.8 : 19.2,
-      ctx.player.root.position.z * 0.52 + (isNarrow ? 27.5 : 22.0)
+      ctx.player.root.position.x * 0.48,
+      isNarrow ? 23.8 : 22.0,
+      ctx.player.root.position.z * 0.48 + (isNarrow ? 28.8 : 25.5)
     );
     camTargetLook.set(
-      ctx.player.root.position.x * 0.38,
-      isNarrow ? 3.4 : 2.8,
-      ctx.player.root.position.z * 0.38 - 4.4
+      ctx.player.root.position.x * 0.35,
+      3.8,
+      ctx.player.root.position.z * 0.35 - (isNarrow ? 4.6 : 5.2)
     );
   }
   ctx.camera.position.lerp(camTargetPos, Math.min(1, dt * 5.5));
